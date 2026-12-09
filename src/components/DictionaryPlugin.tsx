@@ -334,18 +334,20 @@ export const SelectionDictionaryOverlay: React.FC<{
                 {bookmarked ? "已加生词本" : "加入生词本"}
               </button>
 
-              <button
-                type="button"
-                onClick={handleToggleMastered}
-                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
-                  mastered
-                    ? "bg-emerald-100 text-emerald-800"
-                    : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-                }`}
-              >
-                <Check className="h-3 w-3" />
-                {mastered ? "已掌握" : "标为掌握"}
-              </button>
+              {res.isPatCoreTerm && (
+                <button
+                  type="button"
+                  onClick={handleToggleMastered}
+                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+                    mastered
+                      ? "bg-emerald-100 text-emerald-800"
+                      : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                  }`}
+                >
+                  <Check className="h-3 w-3" />
+                  {mastered ? "核心词已掌握" : "标为核心词掌握"}
+                </button>
+              )}
             </div>
 
             <button
@@ -696,23 +698,29 @@ export const DictionaryDrawer: React.FC<{
                       {isDetailBookmarked ? "已收藏在生词本" : "加入我的生词本"}
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        const next = await window.patCoach.updateProgress({
-                          toggleWord: detail.word,
-                        });
-                        onRefresh(next);
-                      }}
-                      className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
-                        isDetailMastered
-                          ? "bg-emerald-100 text-emerald-800"
-                          : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-                      }`}
-                    >
-                      <Check className="h-3.5 w-3.5" />
-                      {isDetailMastered ? "已标记为掌握" : "标记已掌握"}
-                    </button>
+                    {detail.isPatCoreTerm ? (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const next = await window.patCoach.updateProgress({
+                            toggleWord: detail.word,
+                          });
+                          onRefresh(next);
+                        }}
+                        className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                          isDetailMastered
+                            ? "bg-emerald-100 text-emerald-800"
+                            : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                        }`}
+                      >
+                        <Check className="h-3.5 w-3.5" />
+                        {isDetailMastered ? "PAT核心词已掌握" : "标记PAT核心词掌握"}
+                      </button>
+                    ) : (
+                      <span className="text-[11px] text-slate-400">
+                        通用英语词（仅计入生词本，不混入 59 个 PAT 考纲核心词）
+                      </span>
+                    )}
                   </div>
 
                   {/* PAT Exam Special Guidance */}

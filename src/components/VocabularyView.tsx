@@ -64,14 +64,15 @@ export const VocabularyView: React.FC<Props> = ({
               <h2 className="text-base font-bold text-slate-900">
                 PAT 甲级 5 大领域高频核心词库（已掌握{" "}
                 <span className="tabular-nums text-emerald-600">
-                  {masteredSet.size}
+                  {data.adaptivePlan.masteredWordsCount}
                 </span>{" "}
                 / {data.adaptivePlan.totalCoreWords} 词）
               </h2>
             </div>
             <p className="text-xs text-slate-500">
-              全库 179 道题平均每题仅 204 词。无需背四六级大词，吃透这{" "}
-              {data.adaptivePlan.totalCoreWords} 个高频词 + 8 大规范句式即可 18 分钟无障碍通读整卷。
+              全库 179 道题平均每题仅 204 词。吃透这{" "}
+              {data.adaptivePlan.totalCoreWords}{" "}
+              个考纲核心词 + 8 大规范句式即可无障碍审题（注：预估考分仅随真实 Python 3 刷题 AC、全真模考与摸底重测提升，勾选词汇仅记录背词进度，不会虚增考分）。
             </p>
           </div>
 
@@ -163,12 +164,12 @@ export const VocabularyView: React.FC<Props> = ({
             className="col-span-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 focus:border-indigo-500 focus:outline-none"
           >
             <option value="unmastered">
-              仅看未掌握 ({data.adaptivePlan.totalCoreWords - masteredSet.size})
+              仅看未掌握 ({Math.max(0, data.adaptivePlan.totalCoreWords - data.adaptivePlan.masteredWordsCount)})
             </option>
             <option value="all">
               全部词汇 ({data.adaptivePlan.totalCoreWords})
             </option>
-            <option value="mastered">已掌握 ({masteredSet.size})</option>
+            <option value="mastered">已掌握 ({data.adaptivePlan.masteredWordsCount})</option>
           </select>
         </div>
 

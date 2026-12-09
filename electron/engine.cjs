@@ -115,6 +115,9 @@ class PatCoachEngine {
         this.allLexiconWords.push({ ...w, moduleName: mod.module });
       }
     }
+    this.coreWordMap = new Map(
+      this.allLexiconWords.map((w) => [w.word.toLowerCase(), w])
+    );
 
     this.userState = this._loadOrInitState();
 
@@ -221,12 +224,22 @@ class PatCoachEngine {
     if (fs.existsSync(this.userProgressPath)) {
       try {
         const raw = JSON.parse(fs.readFileSync(this.userProgressPath, "utf8"));
-        return {
+        const rawMastered = Array.isArray(raw.masteredWords)
+          ? raw.masteredWords
+          : [];
+        const cleanMastered = Array.from(
+          new Set(
+            rawMastered
+              .map((w) => this.coreWordMap.get(String(w).toLowerCase())?.word)
+              .filter(Boolean)
+          )
+        );
+        const state = {
           examDate: raw.examDate || "2026-12-26",
           dailyHours: Number(raw.dailyHours) || 8,
           targetScore: Number(raw.targetScore) || 92,
           activeBlocker: raw.activeBlocker || "english_slow",
-          masteredWords: Array.isArray(raw.masteredWords) ? raw.masteredWords : [],
+          masteredWords: cleanMastered,
           bookmarkedWords: Array.isArray(raw.bookmarkedWords)
             ? raw.bookmarkedWords
             : [],
@@ -239,6 +252,14 @@ class PatCoachEngine {
           checkins: Array.isArray(raw.checkins) ? raw.checkins : [],
           currentMission: raw.currentMission || null,
         };
+        if (cleanMastered.length !== rawMastered.length) {
+          fs.writeFileSync(
+            this.userProgressPath,
+            JSON.stringify(state, null, 2),
+            "utf8"
+          );
+        }
+        return state;
       } catch {
         // fallback below
       }
@@ -552,6 +573,7 @@ class PatCoachEngine {
         patCount: 0,
         patTip: "",
         examples: [],
+        isPatCoreTerm: false,
         isBookmarked: false,
         isMastered: false,
         source: "not_found",
@@ -571,10 +593,13 @@ class PatCoachEngine {
         const patTip = hit.patTip || baseLemma?.patTip || "";
         const examples = hit.ex || baseLemma?.ex || [];
         const patCount = Math.max(hit.c || 0, baseLemma?.c || 0);
+        const coreMatch =
+          this.coreWordMap.get(hit.w.toLowerCase()) ||
+          (baseLemma ? this.coreWordMap.get(baseLemma.w.toLowerCase()) : null);
         return {
           found: true,
           query: cleaned,
-          word: hit.w,
+          word: coreMatch ? coreMatch.word : hit.w,
           phonetic: hit.p || baseLemma?.p || "",
           zh: hit.zh,
           en: hit.en || baseLemma?.en || "",
@@ -583,8 +608,9 @@ class PatCoachEngine {
           patCount,
           patTip,
           examples,
+          isPatCoreTerm: Boolean(coreMatch),
           isBookmarked: bookmarkSet.has(hit.w),
-          isMastered: masteredSet.has(hit.w),
+          isMastered: coreMatch ? masteredSet.has(coreMatch.word) : false,
           source: "offline+pat",
           suggestions: this.searchDictionary(hit.w.slice(0, 4), "search")
             .filter((x) => x.word !== hit.w)
@@ -604,10 +630,11 @@ class PatCoachEngine {
         const top = entries[0];
         const wKey = (top.entry || cleaned).toLowerCase();
         const localMatch = this.offlineDict[wKey];
+        const coreMatch = this.coreWordMap.get(wKey);
         return {
           found: true,
           query: cleaned,
-          word: top.entry || cleaned,
+          word: coreMatch ? coreMatch.word : top.entry || cleaned,
           phonetic: localMatch?.p || "",
           zh: entries
             .slice(0, 3)
@@ -619,8 +646,9 @@ class PatCoachEngine {
           patCount: localMatch?.c || 0,
           patTip: localMatch?.patTip || "",
           examples: localMatch?.ex || [],
+          isPatCoreTerm: Boolean(coreMatch),
           isBookmarked: bookmarkSet.has(wKey),
-          isMastered: masteredSet.has(wKey),
+          isMastered: coreMatch ? masteredSet.has(coreMatch.word) : false,
           source: "youdao",
           suggestions: this.searchDictionary(cleaned.slice(0, 3), "search").slice(
             0,
@@ -648,6 +676,7 @@ class PatCoachEngine {
       patCount: 0,
       patTip: "",
       examples: [],
+      isPatCoreTerm: false,
       isBookmarked: bookmarkSet.has(cleaned.toLowerCase()),
       isMastered: false,
       source: "not_found",
@@ -701,32 +730,113 @@ class PatCoachEngine {
       else if (r.status === "learning" || r.status === "review_tle") learningCount++;
     }
 
-    const masteredWordsCount = (this.userState.masteredWords || []).length;
+    const masteredCoreList = (this.userState.masteredWords || []).filter((w) =>
+      this.coreWordMap.has(String(w).toLowerCase())
+    );
+    const masteredWordsCount = masteredCoreList.length;
     const totalCoreWords = this.allLexiconWords.length;
     const diag = this.userState.diagnosticResult;
     const baseEn = diag ? diag.englishScore : 30;
     const baseAlgo = diag ? diag.algoScore : 55;
 
-    const wordRatio = masteredWordsCount / Math.max(1, totalCoreWords);
+    // 1. Distinguish basic boilerplate/story words from high-trap algorithmic constraint terms
+    const BASIC_BOILERPLATE_WORDS = new Set([
+      "specification",
+      "guaranteed",
+      "occupies",
+      "separated",
+      "emergency",
+      "toll",
+      "bicycle",
+      "waiting",
+      "registration",
+      "telefraud",
+      "alumni",
+      "voucher",
+    ]);
+    const highTrapTotal = Math.max(
+      1,
+      this.allLexiconWords.filter((w) => !BASIC_BOILERPLATE_WORDS.has(w.word)).length
+    );
+    const highTrapMastered = masteredCoreList.filter(
+      (w) => !BASIC_BOILERPLATE_WORDS.has(w)
+    ).length;
+
+    // 2. Earned coding ability ONLY comes from verified Python 3 AC problems (weighted by PAT score & category breadth)
+    let rawAcWeight = 0;
+    const catCountMap = new Map();
+    for (const pid of acSet) {
+      const p = this.problemMap.get(pid);
+      const sc = p?.score || 25;
+      rawAcWeight += sc === 30 ? 0.95 : sc === 25 ? 0.72 : 0.48;
+      if (p?.primaryCategory) {
+        catCountMap.set(
+          p.primaryCategory,
+          (catCountMap.get(p.primaryCategory) || 0) + 1
+        );
+      }
+    }
+    let coveredCategories = 0;
+    for (const cnt of catCountMap.values()) {
+      if (cnt >= 2) coveredCategories += 1;
+    }
+    const verifiedAcBoost = Math.min(
+      44,
+      rawAcWeight + coveredCategories * 0.75
+    );
+
+    // 3. English reading score & misreading penalty:
+    // Self-clicking vocabulary flashcards NEVER inflates predicted exam score without real AC problems or diagnostic re-test!
+    const verifiedReadProgress = Math.min(45, acSet.size * 1.1);
     const englishEffectiveScore = Math.min(
-      98,
-      Math.round(baseEn + (95 - baseEn) * Math.min(1, wordRatio * 1.15))
+      96,
+      Math.round(
+        baseEn +
+          verifiedReadProgress +
+          Math.min(12, (highTrapMastered / highTrapTotal) * 12)
+      )
     );
 
-    const acBoost = Math.min(42, acSet.size * 0.65);
-    const enPenalty = Math.max(0, (80 - englishEffectiveScore) * 0.22);
-    const currentPredictedScore = Math.max(
+    const rawEnPenalty = Math.max(0, (80 - baseEn) * 0.22);
+    // Penalty reduction is strictly gated by actual solved English PAT problems (acSet.size)
+    const unlockedEnRecovery = Math.min(
+      rawEnPenalty,
+      acSet.size * 0.45 +
+        Math.min(acSet.size * 0.2, (highTrapMastered / highTrapTotal) * 5)
+    );
+    const effectiveEnPenalty = Math.max(0, rawEnPenalty - unlockedEnRecovery);
+
+    let computedCurrent = Math.max(
       25,
-      Math.min(98, Math.round(baseAlgo * 0.72 + 16 + acBoost - enPenalty))
+      Math.min(
+        96,
+        Math.round(
+          baseAlgo * 0.72 + 16 + verifiedAcBoost - effectiveEnPenalty
+        )
+      )
     );
 
-    const gainFromHours = Math.min(
-      48,
-      Math.round(46 * (1 - Math.exp(-remainingHours / 58)))
+    // Blend latest timed mock exam score if recorded in check-ins
+    const recentMock = (this.userState.checkins || []).find(
+      (c) => typeof c.mockScore === "number" && c.mockScore >= 0
     );
+    if (recentMock) {
+      computedCurrent = Math.round(
+        computedCurrent * 0.65 + recentMock.mockScore * 0.35
+      );
+    }
+    const currentPredictedScore = computedCurrent;
+
+    // 4. Exam-day projection models remaining gap closure from remaining study hours (independent of flashcard clicks)
+    const ceilingScore = 95;
+    const remainingGap = Math.max(0, ceilingScore - currentPredictedScore);
+    const closureRatio = 1 - Math.exp(-remainingHours / 72);
     const examDayPredictedScore = Math.min(
       96,
-      Math.max(currentPredictedScore + 4, currentPredictedScore + gainFromHours)
+      Math.max(
+        currentPredictedScore,
+        Math.round(currentPredictedScore + remainingGap * closureRatio)
+      )
     );
 
     const strengths = [];
@@ -1092,11 +1202,20 @@ class PatCoachEngine {
 
   updateProgress(payload) {
     if (payload.toggleWord) {
-      const w = String(payload.toggleWord);
-      const set = new Set(this.userState.masteredWords || []);
-      if (set.has(w)) set.delete(w);
-      else set.add(w);
-      this.userState.masteredWords = Array.from(set);
+      const coreEntry = this.coreWordMap.get(
+        String(payload.toggleWord).toLowerCase()
+      );
+      if (coreEntry) {
+        const w = coreEntry.word;
+        const set = new Set(
+          (this.userState.masteredWords || []).filter((x) =>
+            this.coreWordMap.has(String(x).toLowerCase())
+          )
+        );
+        if (set.has(w)) set.delete(w);
+        else set.add(w);
+        this.userState.masteredWords = Array.from(set);
+      }
     }
     if (payload.toggleBookmark) {
       const w = String(payload.toggleBookmark).toLowerCase();

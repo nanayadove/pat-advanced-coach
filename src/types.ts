@@ -215,6 +215,7 @@ export interface DictLookupResult {
   patCount: number;
   patTip: string;
   examples: DictExample[];
+  isPatCoreTerm?: boolean;
   isBookmarked: boolean;
   isMastered: boolean;
   source: "offline+pat" | "youdao" | "not_found";
