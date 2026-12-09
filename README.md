@@ -1,101 +1,87 @@
-# PAT Advanced Coach (`dsh-pat-coach`)
+# PAT Advanced Coach · PAT 甲级冲刺教练（Python 3 独立桌面版）
 
-> **PAT 甲级（Programming Ability Test · Advanced Level）全量 179 道真题语料分析、Python 3 考场实战沙箱与每日动态冲刺计划 — DeepSeek Harness 桌面端内置插件**
+面向 **攀拓 PAT（Programming Ability Test）甲级考试** 的 **纯本地独立桌面应用（Python 3 + PyQt5）**。零浏览器、零网页端口依赖，双击 `PAT甲级冲刺教练.exe` 秒开原生桌面工作台，并支持 **系统托盘常驻** 与 **桌面置顶限时计时 & 高频词闪卡伴学小窗**。
 
-[![PAT Problems](https://img.shields.io/badge/PAT_Advanced-179%2F179_Problems-2563eb)](#)
-[![Language](https://img.shields.io/badge/Target_Language-Python_3-16a34a)](#)
-[![Host](https://img.shields.io/badge/DeepSeek_Harness-Desktop_Plugin-7c3aed)](#)
-[![License](https://img.shields.io/badge/License-MIT-0f172a)](#)
-
-本项目面向备战 **PAT（攀拓）计算机程序设计能力考试甲级**（尤其是习惯使用 **Python 3** 作答的考生），提供从 **全量题库爬取 → 算法与英语双维度定量分析 → 精准摸底诊断 → 每日动态自适应计划 → 本地 Python 3 样例评测沙箱** 的完整闭环。
-
-核心形态为 **DeepSeek Harness 桌面端原生内置插件 (`dsh-pat-coach`)**，无需启动外部网页或浏览器，直接在桌面客户端左侧栏点击 **「PAT 甲级冲刺」** 即可全屏刷题、背词、打卡，也可在任意 AI 对话中直接用自然语言让 Agent 读取进度、运行评测与实时调整每日课表。
+内置全量爬取并结构化清洗的 **179 道官方甲级真题（`1001`–`1179`）**、**100% 中文题意与解题思路**、**100% AC 题解对照（含近届真题官方样例实测通过的 Python 3 解法）**、**12 大算法与数据结构定量分析 + 12 套 Python 3 考场防坑模板**、**63 个 PAT 英语高频核心术语 + 8 大生死规范句式**，以及支持 **每日打卡实时重算的自适应冲刺课表引擎**。
 
 ---
 
-## 核心特性
+## 真实桌面端界面预览
 
-1. **100% 官方全量真题与多源题解语料（`1001` – `1179`，共 179 题）**
-   - 完整覆盖 Pintia 官方 PAT (Advanced Level) Practice 全部 **179 道英文原题**（含时限、内存限制、历史提交/通过率、官方输入输出样例及图例修复）。
-   - 100% 配备**中文题意提炼**、**核心算法思路**、**Python 3 考场适性分级**（🐍 降维打击 55 题 / ⚡ 快读稳过 103 题 / ⚠️ `<=200ms` 高危卡常 21 题）及 **AC 题解对照**（含经官方样例实测通过的 Python 3 标程与精简 C++ 双解对照）。
-2. **12 大算法与数据结构全景统计 + 12 套 Python 3 考场防坑模板**
-   - 针对 Python 选手在 PAT 中的真实痛点（`input()` 超时、默认递归栈 `1000` 触发 `NZEC` 非零返回、`round()` 银行家舍入、静态链表孤立废节点与 `150ms` 时限），提炼 12 套考场即用模板。
-3. **PAT 英语 36,567 词全量 NLP 统计：63 个高频核心词 + 8 大生死规范句式**
-   - 统计揭示 PAT 甲级平均每题仅 **204 词**。按「输出格式与破平局、树与二叉树、图论与连通网络、序列链表与排序排名、数学进制与有理数」五大领域构建交互式闪卡词库，点击掌握实时更新审题预测分。
-4. **双维度摸底测试与每日四时段动态冲刺引擎**
-   - 10 道真题级排雷测试（5 题 PAT 英语审题 + 5 题算法与 Python 3 实战），精准定位薄弱项。
-   - 支持自定义目标考试日、每日投入时长（按四时段自动切分：英语破冰 / 模板盲敲 / 真题连刷 / 卡常复盘）与当前卡点；每日打卡后自动剔除已 AC 题目并递补高频未刷题。
-5. **本地 Python 3 样例评测沙箱 + 4 个 AI Agent 联动工具**
-   - 内置代码编辑器支持 `Ctrl+Enter` 一键跑完官方全部样例（精确区分 `AC` / `PE 格式错误` / `WA` / `TLE` / `NZEC` 并扫描 Python 卡常隐患）。
-   - 向 DeepSeek Harness Agent 注册 `pat_coach_status`、`pat_coach_checkin`、`pat_coach_get_problem`、`pat_coach_run_python` 四个工具，支持对话式督学与实时改计划。
+### 1. 专属动态冲刺课表（四时段作息 + 摸底病理诊断 + 实时课表调节器）
+![动态冲刺课表主界面](assets/desktop_plan_preview.png)
+
+### 2. 179 道甲级真题库 + 内置带行号语法高亮的本地 Python 3 评测沙箱
+![179真题与Python3评测沙箱](assets/desktop_plan_preview_sandbox.png)
 
 ---
 
-## 目录结构
+## 核心桌面特性
+
+1. **原生 Windows 独立桌面软件体验（零浏览器依赖）**
+   - **双击即用**：根目录自带原生 Win32 无黑框启动器 **`PAT甲级冲刺教练.exe`**（配备多尺寸高清桌面图标 `assets/app.ico`）与系统托盘常驻菜单。
+   - **桌面置顶伴学浮窗（Always-on-Top Mini HUD）**：在 PyCharm / VS Code / Pintia 刷题时可一键钉在屏幕右上角，内置 **考场单题/整卷倒计时器**（20分题 18min / 25分题 38min / 30分题 50min / 开场审题 15min / 3h 整卷 180min）与 **PAT 未掌握高频英语词闪卡速记**。
+2. **每日打卡与实时自适应动态排课引擎**
+   - 根据「算法 + 英语」双维度摸底诊断成绩、目标考试日期、每日可投入小时数与当前优先短板，自动按天生成 **黄金四时段训练课表**（英语审题破冰 → 模板盲敲 → 真题限时连刷 → 卡常排雷打卡）。
+   - 每次勾选单词掌握、将题目设为 `Python 已 AC` 或提交「今日刷题打卡」，自动从后续日程剔除已掌握题目、递补薄弱高频题，并动态重算考场预期得分。
+3. **179 道甲级全量真题库 + 本地 Python 3 沙箱评测器**
+   - 支持按 **12 大算法模块**、**分值（20/25/30 分）**、**Python 适性分级（降维打击 55 题 / 快读稳过 103 题 / `<=200ms` 高危卡常 21 题 / 近届新题）** 组合筛选。
+   - 右侧内置带行号、Python 语法高亮与自动缩进的代码编辑器，按 `Ctrl+Enter` 异步调用本机 Python 3 评测全部官方样例（精准区分 `AC` / `PE 格式错误` / `WA` / `TLE` / `NZEC`），并静态扫描 Python 考场 4 大隐患（裸 `input()` 超时、漏写 `sys.setrecursionlimit`、`round()` 银行家舍入、静态链表漏筛孤立废节点）。
+4. **PAT 英语急救舱 & 12 套 Python 3 考场防坑模板库**
+   - 基于全库 `36,567` 词统计（场均仅 `204` 词/题），提炼 **8 大生死规范句式**（多解破平局、单调性边界、奥运并列排名 `1,1,3`、精确无解字符串）与 **5 大领域高频核心术语**。
+   - 内置 12 套针对 PAT 严格时限打磨的 Python 3 模板，一键复制到系统剪贴板或载入右侧沙箱实测。
+
+---
+
+## 快速启动
+
+### 环境依赖
+- **Python 3.10+**
+- 安装唯一桌面 UI 依赖 `PyQt5`：
+  ```bash
+  pip install -r requirements.txt
+  ```
+
+### 启动方式
+- **Windows 一键启动**：直接双击项目根目录下的 **`PAT甲级冲刺教练.exe`**（无命令行黑框，自动绑定任务栏图标与系统托盘）。
+- **跨平台命令行启动**（Windows / macOS / Linux）：
+  ```bash
+  python desktop_app.py
+  ```
+
+---
+
+## 仓库目录结构
 
 ```text
 PAT-Advanced-Coach/
-├── dsh-pat-coach/                                  # DeepSeek Harness 桌面端内置插件包（主形态）
-│   ├── package.json                                # DSH 插件清单与导出契约
-│   ├── cordis.patch.yml                            # Cordis 插件激活补丁
-│   ├── icon.svg                                    # 36x36 原生双主题矢量图标
-│   ├── index.js                                    # Host 插件后端：本地路由 + 4 个 Agent Tools + 系统提示词注入
-│   ├── client.js                                   # Client 插件前端：React 原生侧边栏工作台（自适应明暗主题）
-│   ├── lib/core.js                                 # 自适应计划引擎、语料加载与本地 Python 3 评测沙箱核心
-│   ├── locale/                                     # 中英双语插件元数据 (zh.json / en.json)
-│   └── data/                                       # 内置 179 题全量结构化语料库
-├── scripts/                                        # 数据爬取、语料清洗与报告生成脚本
-│   ├── crawl_pat.py                                # Pintia 官方 API 全量爬虫（带 429 退避限流）
-│   ├── build_corpus_and_analysis.py                # 多源题解融合、算法分类、英语词频统计与样例自动化验证
-│   ├── chinese_notes_1148_1179.py                  # 近届最新真题 (1147-1179) 中文题意与算法精析
-│   ├── python_templates_and_benchmarks.py          # 12 套 Python3 PAT 考场防坑模板与实测标程
-│   ├── export_handbook.py                          # 全量知识点总报告导出脚本
-│   └── generate_personal_plan.py                   # 17天×8小时专属冲刺作战手册生成脚本
-├── data/processed/                                 # 构建产出的 JSON 数据集备份
-├── server.mjs & public/                            # 可选独立本地 Web 备用入口（无 DSH 环境时可用 node server.mjs 启动）
-├── PAT甲级2026冬考_Python3冲刺全攻略与知识点总报告.md
-└── 我的2026冬考17天x8小时_专属冲刺作战手册.md
+├── PAT甲级冲刺教练.exe                                    # Windows 原生无黑框桌面启动器
+├── desktop_app.py                                         # Python + PyQt5 独立桌面应用主入口
+├── requirements.txt                                       # 极简依赖清单 (PyQt5>=5.15.0)
+├── pat_coach_desktop/
+│   ├── engine.py                                          # 179真题语料加载、四时段自适应排课引擎、本地 Python3 评测器
+│   ├── highlighter.py                                     # 带行号侧栏、自动缩进与语法高亮的 Python3 代码编辑器组件
+│   ├── floating_hud.py                                    # 桌面置顶伴学小窗（考场限时计时器 + PAT 高频词闪卡）
+│   └── main_window.py                                     # PyQt5 主工作台（5大核心视图 + 打卡弹窗 + 系统托盘常驻）
+├── assets/
+│   ├── app.ico                                            # 多尺寸高清桌面图标 (16px~256px)
+│   ├── desktop_plan_preview.png                           # 动态冲刺课表真实桌面界面截图
+│   └── desktop_plan_preview_sandbox.png                   # 179真题库与 Python3 评测沙箱真实截图
+├── data/processed/
+│   ├── pat_problems_179.json                              # 1001-1179 全量 179 题中英双语 + 样例 + AC 题解结构化数据
+│   ├── pat_algo_analysis.json                             # 12 大算法模块统计数据与 12 套 Python 3 考场模板
+│   ├── pat_english_analysis.json                          # 全库英语词频统计、高频词库与 8 大生死句式
+│   └── pat_diagnostic.json                                # 10 题双维度精准摸底测试题库与预期成果预测矩阵
+├── scripts/
+│   ├── crawl_pat.py                                       # Pintia 官方甲级题库带退避限流爬虫
+│   ├── build_corpus_and_analysis.py                       # 多源题解融合、Python3 样例自动核验与 NLP 统计流水线
+│   ├── generate_personal_plan.py                          # 17天×8小时专属冲刺作战手册生成脚本
+│   └── Launcher.cs                                        # Windows Win32 无黑框 .exe 启动器 C# 源码
+├── 我的2026冬考17天x8小时_专属冲刺作战手册.md               # 针对英语20/算法60基线定制的逐日四时段作战计划
+└── PAT甲级2026冬考_Python3冲刺全攻略与知识点总报告.md       # 全量算法与英语统计离线总报告
 ```
 
 ---
-
-## 安装与使用指南
-
-### 方式一：安装为 DeepSeek Harness 桌面端内置插件（推荐）
-
-1. 克隆本仓库到本地：
-   ```bash
-   git clone https://github.com/nanayadove/pat-advanced-coach.git
-   ```
-2. 在 DeepSeek Harness 对话中发送：
-   > 请使用 `plugin_manager` 安装本地插件目录 `<你的克隆路径>/dsh-pat-coach`
-   
-   或在「设置 → 插件」中启用 **PAT 甲级冲刺工作台 (`dsh-pat-coach`)**。
-3. 点击客户端左侧导航栏新增的 **「PAT 甲级冲刺」** 图标即可进入全屏工作台；所有刷题记录、草稿代码、已掌握词汇与打卡日志会自动持久化保存在 `~/.dsh/pat-advanced-coach/user_progress.json`。
-
-### 方式二：独立本地运行（无需外部依赖，仅需 Node.js >= 20 与 Python 3）
-
-如果你在其他电脑上临时没有安装 DeepSeek Harness，也可直接运行内置零依赖服务：
-
-```bash
-node server.mjs
-# 访问 http://127.0.0.1:5488
-```
-
-### 重新运行爬虫与语料分析流水线
-
-```bash
-python scripts/crawl_pat.py
-python scripts/build_corpus_and_analysis.py
-python scripts/export_handbook.py
-```
-
----
-
-## 致谢与题解参考来源
-
-- 官方题库来源：[Pintia (PTA) — PAT (Advanced Level) Practice](https://pintia.cn/problem-sets/994805342720868352/exam/problems/type/7)
-- 开源参考对照题解库致谢：`jinzcdev/pintia-solutions`、`liuchuo/PAT`、`nwulqx/PAT-1`、`jerrykcode/PAT-Practise`、`DoraYihong/PAT-A-Python3`。
 
 ## License
 

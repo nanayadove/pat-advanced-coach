@@ -1,6 +1,0 @@
-{
-  "meta": {
-    "title": "PAT 甲级冲刺助手",
-    "description": "DeepSeek Harness 桌面端内置 PAT 甲级（Python 3）备考工作台：在左侧栏提供「PAT 甲级冲刺」面板，集成全量 179 道官方真题（1001–1179）中英双语解析、12 套 Python 3 防坑模板、63 个核心高频英语词与 8 大生死规范句式特训、双维度摸底测试、每日四时段动态冲刺课表与打卡，以及本地 Python 3 官方样例评测沙箱；同时向对话 Agent 注册 pat_coach_status、pat_coach_checkin、pat_coach_get_problem 与 pat_coach_run_python 工具。限制：本地样例评测需本机具备 Python 3 环境，仅验证题面公开样例与常见超时/栈溢出风险，不能替代 PTA 官方隐藏测试点判题。"
-  }
-}

@@ -2,13 +2,15 @@
 data/raw_pintia/
 data/raw_repos/
 
-# Keep personal local progress / draft code out of public Git repo
+# Personal local runtime study progress (auto-created on first launch)
 data/user_progress.json
 
-# Node / OS / Editor / Python cache artifacts
-node_modules/
+# Python / Node / OS / Editor artifacts
 __pycache__/
-*.pyc
+*.py[cod]
+build/
+dist/
+node_modules/
 .DS_Store
 Thumbs.db
 *.tmp

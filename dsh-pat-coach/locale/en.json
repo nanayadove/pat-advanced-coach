@@ -1,6 +1,0 @@
-{
-  "meta": {
-    "title": "PAT coach",
-    "description": "PAT Advanced Level (Python 3) preparation workbench for DeepSeek Harness: adds the PAT coach panel to the left sidebar with all 179 official problems (1001-1179), bilingual explanations, 12 Python 3 exam templates, PAT English core vocabulary and specification sentence drills, a placement diagnostic, an adaptive four-block daily schedule with check-ins, a local Python 3 sample runner, and four agent coaching tools (pat_coach_status, pat_coach_checkin, pat_coach_get_problem, pat_coach_run_python). Limitations: local execution requires Python 3 on the host and checks only public sample cases and static pitfalls, not hidden Pintia OJ test sets."
-  }
-}
