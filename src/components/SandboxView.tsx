@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  BookMarked,
   BookOpen,
   CheckCircle2,
   ChevronDown,
@@ -11,11 +12,14 @@ import {
   ExternalLink,
   Lightbulb,
   ListFilter,
+  Pause,
   Play,
   RotateCcw,
   Save,
   Search,
+  Square,
   Terminal,
+  Volume2,
 } from "lucide-react";
 import CodeMirror from "@uiw/react-codemirror";
 import { python } from "@codemirror/lang-python";
@@ -25,6 +29,13 @@ import type {
   ProblemDetailPayload,
   RunPythonResponse,
 } from "../types";
+import {
+  speakSequence,
+  speakText,
+  stopSpeech,
+  togglePauseSpeech,
+  useTtsState,
+} from "../utils/ttsPlayer";
 
 const STARTER_PY_CODE = `import sys
 sys.setrecursionlimit(30000)
@@ -46,14 +57,65 @@ interface Props {
   problemId: string;
   onSelectProblem: (pid: string) => void;
   onBackToMission: () => void;
+  onOpenDictionary: (word?: string) => void;
   onRefresh: (next: Partial<BootstrapPayload>) => void;
   onNotify: (msg: string) => void;
 }
 
-function renderPatMarkdown(md: string): React.ReactNode {
+function cleanMarkdownForSpeech(raw: string): string {
+  return raw
+    .replace(/!\[[^\]]*\]\([^)]+\)/g, "")
+    .replace(/\$\$([^$]+)\$\$/g, " $1 ")
+    .replace(/`([^`]+)`/g, " $1 ")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/^#{1,4}\s+/gm, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function extractSpeechSegments(
+  pid: string,
+  md: string,
+  onlySpec = false
+): { key: string; text: string }[] {
+  if (!md) return [];
+  const noCode = md.replace(/```[\s\S]*?```/g, "\n\n");
+  const blocks = noCode
+    .split(/\n{2,}/)
+    .map((b) => b.trim())
+    .filter(Boolean);
+
+  const items: { key: string; text: string }[] = [];
+  let inSpecSection = !onlySpec;
+
+  blocks.forEach((b, idx) => {
+    if (/^#{2,4}\s*Sample\s+(Input|Output)/i.test(b)) {
+      inSpecSection = false;
+      return;
+    }
+    if (/^#{2,4}\s*(Input|Output)\s+Specification/i.test(b)) {
+      inSpecSection = true;
+    }
+    if (!inSpecSection) return;
+    const cleaned = cleanMarkdownForSpeech(b);
+    if (cleaned.length >= 6 && /[a-zA-Z]{3,}/.test(cleaned)) {
+      items.push({ key: `en_seg_${pid}_${idx}`, text: cleaned });
+    }
+  });
+  return items;
+}
+
+function renderPatMarkdown(
+  pid: string,
+  md: string,
+  activeSpeechKey: string | null,
+  voice?: string,
+  rate?: string
+): React.ReactNode {
   if (!md) return null;
-  // Split fenced code blocks first
   const parts = md.split(/(```[\s\S]*?```)/g);
+  let proseCounter = -1;
+
   return parts.map((chunk, idx) => {
     if (chunk.startsWith("```")) {
       const match = chunk.match(/^```[^\n]*\n([\s\S]*?)```$/);
@@ -69,6 +131,9 @@ function renderPatMarkdown(md: string): React.ReactNode {
     }
     const paragraphs = chunk.split(/\n{2,}/).filter((x) => x.trim().length > 0);
     return paragraphs.map((p, pIdx) => {
+      proseCounter += 1;
+      const segKey = `en_seg_${pid}_${proseCounter}`;
+      const isReadingThis = activeSpeechKey === segKey;
       const trimmed = p.trim();
       if (trimmed.startsWith("### ")) {
         return (
@@ -90,7 +155,6 @@ function renderPatMarkdown(md: string): React.ReactNode {
           </h3>
         );
       }
-      // Check image markdown ![alt](url)
       const imgMatch = trimmed.match(/!\[([^\]]*)\]\((https?:\/\/[^)]+)\)/);
       if (imgMatch && trimmed.length < imgMatch[0].length + 20) {
         return (
@@ -103,37 +167,61 @@ function renderPatMarkdown(md: string): React.ReactNode {
           </div>
         );
       }
-      // Inline math $$...$$ & `...`
+      const cleanedSpeech = cleanMarkdownForSpeech(trimmed);
       const tokens = trimmed.split(/(\$\$[^$]+\$\$|`[^`]+`)/g);
       return (
-        <p
+        <div
           key={`${idx}-${pIdx}`}
-          className="my-2 text-[13px] leading-relaxed text-slate-700 whitespace-pre-line"
+          className={`group relative my-2 rounded-xl px-2.5 py-1.5 transition-colors ${
+            isReadingThis
+              ? "bg-indigo-50/90 ring-1 ring-indigo-300"
+              : "hover:bg-slate-50/80"
+          }`}
         >
-          {tokens.map((tok, tIdx) => {
-            if (tok.startsWith("$$") && tok.endsWith("$$")) {
-              return (
-                <code
-                  key={tIdx}
-                  className="mx-0.5 rounded bg-indigo-50 px-1.5 py-0.5 font-mono text-xs font-medium text-indigo-800"
-                >
-                  {tok.slice(2, -2)}
-                </code>
-              );
-            }
-            if (tok.startsWith("`") && tok.endsWith("`")) {
-              return (
-                <code
-                  key={tIdx}
-                  className="mx-0.5 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs text-slate-800"
-                >
-                  {tok.slice(1, -1)}
-                </code>
-              );
-            }
-            return <React.Fragment key={tIdx}>{tok}</React.Fragment>;
-          })}
-        </p>
+          {cleanedSpeech.length >= 10 && (
+            <button
+              type="button"
+              data-no-dict-popup="true"
+              onClick={() =>
+                speakText(cleanedSpeech, segKey, { voice, rate })
+              }
+              title="朗读这一段英文"
+              className={`float-right ml-2 mt-0.5 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10.5px] font-semibold transition-opacity cursor-pointer ${
+                isReadingThis
+                  ? "bg-indigo-600 text-white opacity-100"
+                  : "bg-slate-100 text-slate-500 opacity-0 group-hover:opacity-100 hover:bg-indigo-100 hover:text-indigo-700"
+              }`}
+            >
+              <Volume2 className="h-3 w-3" />
+              {isReadingThis ? "朗读中" : "读此段"}
+            </button>
+          )}
+          <p className="text-[13px] leading-relaxed text-slate-700 whitespace-pre-line">
+            {tokens.map((tok, tIdx) => {
+              if (tok.startsWith("$$") && tok.endsWith("$$")) {
+                return (
+                  <code
+                    key={tIdx}
+                    className="mx-0.5 rounded bg-indigo-50 px-1.5 py-0.5 font-mono text-xs font-medium text-indigo-800"
+                  >
+                    {tok.slice(2, -2)}
+                  </code>
+                );
+              }
+              if (tok.startsWith("`") && tok.endsWith("`")) {
+                return (
+                  <code
+                    key={tIdx}
+                    className="mx-0.5 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs text-slate-800"
+                  >
+                    {tok.slice(1, -1)}
+                  </code>
+                );
+              }
+              return <React.Fragment key={tIdx}>{tok}</React.Fragment>;
+            })}
+          </p>
+        </div>
       );
     });
   });
@@ -144,9 +232,12 @@ export const SandboxView: React.FC<Props> = ({
   problemId,
   onSelectProblem,
   onBackToMission,
+  onOpenDictionary,
   onRefresh,
   onNotify,
 }) => {
+  const tts = useTtsState();
+  const ttsSettings = data.userState.ttsSettings;
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [detail, setDetail] = useState<ProblemDetailPayload | null>(null);
   const [leftTab, setLeftTab] = useState<"zh" | "en" | "sol">("zh");
@@ -566,18 +657,104 @@ export const SandboxView: React.FC<Props> = ({
                 </div>
               </div>
             ) : leftTab === "en" ? (
-              <div>
-                <div className="mb-3 flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-500">
-                  <span>建议限速 4 分钟内抓出数据规模、破平局顺序与无解输出词</span>
-                  <button
-                    type="button"
-                    onClick={() => window.patCoach.openExternal(p.pintiaUrl)}
-                    className="inline-flex items-center gap-1 font-semibold text-indigo-600 hover:underline cursor-pointer"
-                  >
-                    Pintia 官网 <ExternalLink className="h-3 w-3" />
-                  </button>
+              <div className="space-y-3">
+                {/* Neural Voice Companion Reader & Dictionary Bar */}
+                <div
+                  data-no-dict-popup="true"
+                  className="rounded-2xl border border-indigo-100 bg-indigo-50/60 p-3 space-y-2"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const segs = extractSpeechSegments(p.id, p.contentEn, false);
+                          speakSequence(segs, {
+                            voice: ttsSettings?.voice,
+                            rate: ttsSettings?.rate,
+                          });
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 transition-colors cursor-pointer"
+                      >
+                        <Volume2 className="h-3.5 w-3.5" /> 朗读英文全文
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const segs = extractSpeechSegments(p.id, p.contentEn, true);
+                          speakSequence(segs, {
+                            voice: ttsSettings?.voice,
+                            rate: ttsSettings?.rate,
+                          });
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-white px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 transition-colors cursor-pointer"
+                      >
+                        仅读 Input/Output 规范
+                      </button>
+
+                      {tts.status !== "idle" && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => togglePauseSpeech()}
+                            className="inline-flex items-center gap-1 rounded-xl bg-amber-100 px-2.5 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-200 cursor-pointer"
+                          >
+                            {tts.status === "paused" ? (
+                              <>
+                                <Play className="h-3 w-3" /> 继续
+                              </>
+                            ) : (
+                              <>
+                                <Pause className="h-3 w-3" /> 暂停
+                              </>
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => stopSpeech()}
+                            className="inline-flex items-center gap-1 rounded-xl bg-rose-100 px-2.5 py-1.5 text-xs font-semibold text-rose-800 hover:bg-rose-200 cursor-pointer"
+                          >
+                            <Square className="h-3 w-3 fill-current" /> 停止
+                          </button>
+                        </>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onOpenDictionary()}
+                        className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 ring-1 ring-slate-200 hover:text-indigo-700 cursor-pointer"
+                      >
+                        <BookMarked className="h-3.5 w-3.5 text-indigo-600" /> 查词/调音色
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => window.patCoach.openExternal(p.pintiaUrl)}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:underline cursor-pointer"
+                      >
+                        Pintia <ExternalLink className="h-3 w-3" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between text-[11px] text-indigo-900/80">
+                    <span>
+                      💡 双击或划选下方任意英文单词即弹离线词典与神经网络发音；悬停段落可单独点「读此段」
+                    </span>
+                  </div>
                 </div>
-                <div>{renderPatMarkdown(p.contentEn)}</div>
+
+                <div>
+                  {renderPatMarkdown(
+                    p.id,
+                    p.contentEn,
+                    tts.status !== "idle" ? tts.activeKey : null,
+                    ttsSettings?.voice,
+                    ttsSettings?.rate
+                  )}
+                </div>
               </div>
             ) : (
               <div className="space-y-5">

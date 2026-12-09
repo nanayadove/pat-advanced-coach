@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Check, Eye, Pause, Play, RotateCcw, X } from "lucide-react";
 import type { BootstrapPayload, LexiconWord } from "../types";
+import { SpeakButton } from "./DictionaryPlugin";
 
 export const FloatingHudApp: React.FC = () => {
   const [totalSec, setTotalSec] = useState(35 * 60);
@@ -132,8 +133,15 @@ export const FloatingHudApp: React.FC = () => {
                 <span>未掌握高频词 ({words.length})</span>
                 <span>出现 {currentWord.corpusCount} 次</span>
               </div>
-              <div className="font-mono text-lg font-bold text-indigo-300">
-                {currentWord.word}
+              <div className="flex items-center gap-2">
+                <div className="font-mono text-lg font-bold text-indigo-300">
+                  {currentWord.word}
+                </div>
+                <SpeakButton
+                  text={currentWord.word}
+                  idKey={`hud_${currentWord.word}`}
+                  size="xs"
+                />
               </div>
               {revealed ? (
                 <div className="text-xs text-slate-200 leading-snug line-clamp-2">

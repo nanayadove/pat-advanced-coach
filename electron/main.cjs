@@ -145,6 +145,13 @@ function registerIpc() {
     engine.submitDiagnostic(answers)
   );
   ipcMain.handle("pat:runPython", (_e, payload) => engine.runPython(payload));
+  ipcMain.handle("pat:lookupWord", (_e, query) => engine.lookupWord(query));
+  ipcMain.handle("pat:searchDictionary", (_e, query, mode) =>
+    engine.searchDictionary(query, mode)
+  );
+  ipcMain.handle("pat:synthesizeSpeech", (_e, payload) =>
+    engine.synthesizeSpeech(payload || {})
+  );
   ipcMain.handle("pat:toggleHud", () => toggleHudWindow());
   ipcMain.handle("pat:openExternal", async (_e, url) => {
     if (typeof url === "string" && /^https?:\/\//i.test(url)) {
@@ -177,6 +184,26 @@ async function runCapturePreview() {
   const img2 = await mainWindow.webContents.capturePage();
   fs.writeFileSync(outSandbox, img2.toPNG());
 
+  // Capture English Companion Reader + Smart Dictionary & Neural TTS Drawer
+  await mainWindow.webContents.executeJavaScript(`
+    (async () => {
+      if (window.__patSwitchView) window.__patSwitchView("sandbox", "1007");
+      await new Promise(r => setTimeout(r, 500));
+      const buttons = Array.from(document.querySelectorAll("button"));
+      const enTab = buttons.find(b => b.textContent && b.textContent.includes("2. 官方英文原题"));
+      if (enTab) enTab.click();
+      if (window.__patOpenDictionary) window.__patOpenDictionary("contiguous");
+    })();
+  `);
+  await sleep(1600);
+  const outDict = path.join(
+    REPO_ROOT,
+    "assets",
+    "desktop_plan_preview_dict.png"
+  );
+  const img3 = await mainWindow.webContents.capturePage();
+  fs.writeFileSync(outDict, img3.toPNG());
+
   app.quit();
 }
 
@@ -198,6 +225,10 @@ app.whenReady().then(async () => {
     );
     app.exit(1);
   }
+});
+
+app.on("before-quit", () => {
+  if (engine) engine.dispose();
 });
 
 app.on("window-all-closed", () => {

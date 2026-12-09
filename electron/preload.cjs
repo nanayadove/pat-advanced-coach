@@ -8,6 +8,11 @@ contextBridge.exposeInMainWorld("patCoach", {
   completeMission: (payload) => ipcRenderer.invoke("pat:completeMission", payload),
   submitDiagnostic: (answers) => ipcRenderer.invoke("pat:submitDiagnostic", answers),
   runPython: (payload) => ipcRenderer.invoke("pat:runPython", payload),
+  lookupWord: (query) => ipcRenderer.invoke("pat:lookupWord", query),
+  searchDictionary: (query, mode) =>
+    ipcRenderer.invoke("pat:searchDictionary", query, mode),
+  synthesizeSpeech: (payload) =>
+    ipcRenderer.invoke("pat:synthesizeSpeech", payload),
   toggleHud: () => ipcRenderer.invoke("pat:toggleHud"),
   openExternal: (url) => ipcRenderer.invoke("pat:openExternal", url),
 });

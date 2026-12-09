@@ -1,6 +1,9 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
+const crypto = require("node:crypto");
+const https = require("node:https");
+const readline = require("node:readline");
 const { spawn } = require("node:child_process");
 
 function resolvePythonCommand() {
@@ -15,11 +18,71 @@ function resolvePythonCommand() {
   return "python";
 }
 
+function fetchJsonHttps(urlStr, timeoutMs = 6000) {
+  return new Promise((resolve, reject) => {
+    const req = https.get(
+      urlStr,
+      {
+        headers: {
+          "User-Agent": "Mozilla/5.0",
+          Accept: "application/json",
+        },
+        timeout: timeoutMs,
+      },
+      (res) => {
+        let raw = "";
+        res.setEncoding("utf8");
+        res.on("data", (chunk) => {
+          if (raw.length < 500000) raw += chunk;
+        });
+        res.on("end", () => {
+          try {
+            resolve(JSON.parse(raw));
+          } catch (err) {
+            reject(err);
+          }
+        });
+      }
+    );
+    req.on("timeout", () => {
+      req.destroy(new Error("Dictionary API timeout"));
+    });
+    req.on("error", reject);
+  });
+}
+
+const IRREGULAR_STEMS = {
+  vertices: "vertex",
+  indices: "index",
+  matrices: "matrix",
+  leaves: "leaf",
+  halves: "half",
+  children: "child",
+  men: "man",
+  women: "woman",
+  mice: "mouse",
+  teeth: "tooth",
+  feet: "foot",
+  geese: "goose",
+  criteria: "criterion",
+  phenomena: "phenomenon",
+  parentheses: "parenthesis",
+  analyses: "analysis",
+};
+
+const DEFAULT_TTS_SETTINGS = {
+  voice: "en-US-JennyNeural",
+  rate: "+0%",
+  autoSpeakFlashcard: true,
+  selectionLookup: true,
+};
+
 class PatCoachEngine {
   constructor(repoRoot) {
     this.repoRoot = repoRoot;
     this.dataDir = path.join(repoRoot, "data", "processed");
     this.userProgressPath = path.join(repoRoot, "data", "user_progress.json");
+    this.ttsCacheDir = path.join(repoRoot, "data", "tts_cache");
     this.pythonExe = resolvePythonCommand();
 
     this.problems = JSON.parse(
@@ -39,6 +102,12 @@ class PatCoachEngine {
       this.algoAnalysis.pythonTemplates.map((t) => [t.id, t])
     );
 
+    const dictPath = path.join(this.dataDir, "pat_offline_dict.json");
+    this.offlineDict = fs.existsSync(dictPath)
+      ? JSON.parse(fs.readFileSync(dictPath, "utf8"))
+      : {};
+    this.offlineDictValues = Object.values(this.offlineDict);
+
     this.allLexiconWords = [];
     for (const mod of this.englishAnalysis.lexiconModules) {
       for (const w of mod.words) {
@@ -47,6 +116,21 @@ class PatCoachEngine {
     }
 
     this.userState = this._loadOrInitState();
+
+    // Persistent Neural TTS Worker state
+    this.ttsProcess = null;
+    this.ttsPending = new Map();
+    this.ttsSeq = 1;
+  }
+
+  dispose() {
+    if (this.ttsProcess && !this.ttsProcess.killed) {
+      try {
+        this.ttsProcess.kill();
+      } catch {
+        // ignore
+      }
+    }
   }
 
   _loadOrInitState() {
@@ -59,6 +143,13 @@ class PatCoachEngine {
           targetScore: Number(raw.targetScore) || 92,
           activeBlocker: raw.activeBlocker || "english_slow",
           masteredWords: Array.isArray(raw.masteredWords) ? raw.masteredWords : [],
+          bookmarkedWords: Array.isArray(raw.bookmarkedWords)
+            ? raw.bookmarkedWords
+            : [],
+          ttsSettings: {
+            ...DEFAULT_TTS_SETTINGS,
+            ...(raw.ttsSettings || {}),
+          },
           problemRecords: raw.problemRecords || {},
           diagnosticResult: raw.diagnosticResult || null,
           checkins: Array.isArray(raw.checkins) ? raw.checkins : [],
@@ -74,6 +165,8 @@ class PatCoachEngine {
       targetScore: 92,
       activeBlocker: "english_slow",
       masteredWords: [],
+      bookmarkedWords: [],
+      ttsSettings: { ...DEFAULT_TTS_SETTINGS },
       problemRecords: {},
       diagnosticResult: {
         totalScore: 40,
@@ -121,6 +214,362 @@ class PatCoachEngine {
     );
   }
 
+  /* ================= Neural TTS Daemon ================= */
+  _ensureTtsWorker() {
+    if (this.ttsProcess && !this.ttsProcess.killed) {
+      return this.ttsProcess;
+    }
+    const workerScript = path.join(__dirname, "tts_worker.py");
+    const proc = spawn(this.pythonExe, ["-u", workerScript], {
+      windowsHide: true,
+      stdio: ["pipe", "pipe", "pipe"],
+      env: { ...process.env, PYTHONUTF8: "1" },
+    });
+
+    const rl = readline.createInterface({ input: proc.stdout });
+    rl.on("line", (line) => {
+      try {
+        const msg = JSON.parse(line);
+        if (msg.id && this.ttsPending.has(msg.id)) {
+          const { resolve, timer } = this.ttsPending.get(msg.id);
+          clearTimeout(timer);
+          this.ttsPending.delete(msg.id);
+          resolve(msg);
+        }
+      } catch {
+        // ignore non-json stdout
+      }
+    });
+
+    proc.on("close", () => {
+      for (const [, pending] of this.ttsPending.entries()) {
+        clearTimeout(pending.timer);
+        pending.resolve({ ok: false, error: "TTS worker closed" });
+      }
+      this.ttsPending.clear();
+      if (this.ttsProcess === proc) this.ttsProcess = null;
+    });
+
+    this.ttsProcess = proc;
+    return proc;
+  }
+
+  async synthesizeSpeech({ text, voice, rate }) {
+    const cleanText = String(text || "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 1800);
+    if (!cleanText) return { ok: false, error: "朗读文本为空" };
+
+    const selectedVoice =
+      voice || this.userState.ttsSettings?.voice || "en-US-JennyNeural";
+    const selectedRate =
+      rate || this.userState.ttsSettings?.rate || "+0%";
+
+    fs.mkdirSync(this.ttsCacheDir, { recursive: true });
+    const hash = crypto
+      .createHash("sha1")
+      .update(`${selectedVoice}|${selectedRate}|${cleanText}`)
+      .digest("hex");
+    const outPath = path.join(this.ttsCacheDir, `${hash}.mp3`);
+
+    if (fs.existsSync(outPath) && fs.statSync(outPath).size > 128) {
+      const b64 = fs.readFileSync(outPath).toString("base64");
+      return {
+        ok: true,
+        cached: true,
+        voice: selectedVoice,
+        audioDataUrl: `data:audio/mpeg;base64,${b64}`,
+      };
+    }
+
+    const proc = this._ensureTtsWorker();
+    const reqId = `tts_${this.ttsSeq++}`;
+
+    const workerRes = await new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this.ttsPending.delete(reqId);
+        resolve({ ok: false, error: "Neural TTS 请求超时，已自动回退本地语音" });
+      }, 15000);
+      this.ttsPending.set(reqId, { resolve, timer });
+      try {
+        proc.stdin.write(
+          JSON.stringify({
+            id: reqId,
+            text: cleanText,
+            voice: selectedVoice,
+            rate: selectedRate,
+            outPath,
+          }) + "\n"
+        );
+      } catch (err) {
+        clearTimeout(timer);
+        this.ttsPending.delete(reqId);
+        resolve({ ok: false, error: String(err) });
+      }
+    });
+
+    if (workerRes.ok && fs.existsSync(outPath)) {
+      const b64 = fs.readFileSync(outPath).toString("base64");
+      return {
+        ok: true,
+        cached: false,
+        voice: selectedVoice,
+        audioDataUrl: `data:audio/mpeg;base64,${b64}`,
+      };
+    }
+    return {
+      ok: false,
+      error: workerRes.error || "语音模型合成失败",
+    };
+  }
+
+  /* ================= Smart Dictionary & Wordbook Plugin ================= */
+  _toSummaryItem(entry) {
+    const masteredSet = new Set(this.userState.masteredWords || []);
+    const bookmarkSet = new Set(this.userState.bookmarkedWords || []);
+    return {
+      word: entry.w,
+      phonetic: entry.p || "",
+      zhShort: (entry.zh || "").split("\n")[0].slice(0, 68),
+      tags: entry.t || [],
+      patCount: entry.c || 0,
+      patTip: entry.patTip || "",
+      isBookmarked: bookmarkSet.has(entry.w),
+      isMastered: masteredSet.has(entry.w),
+    };
+  }
+
+  _findOfflineEntry(rawWord) {
+    const lw = rawWord.toLowerCase();
+    if (this.offlineDict[lw]) return this.offlineDict[lw];
+    if (IRREGULAR_STEMS[lw] && this.offlineDict[IRREGULAR_STEMS[lw]]) {
+      return this.offlineDict[IRREGULAR_STEMS[lw]];
+    }
+
+    // Standard English morphological stemming candidates
+    const candidates = [];
+    if (lw.endsWith("ies") && lw.length > 4) candidates.push(lw.slice(0, -3) + "y");
+    if (lw.endsWith("ves") && lw.length > 4) {
+      candidates.push(lw.slice(0, -3) + "f", lw.slice(0, -3) + "fe");
+    }
+    if (lw.endsWith("es") && lw.length > 3) {
+      candidates.push(lw.slice(0, -2), lw.slice(0, -1));
+    }
+    if (lw.endsWith("s") && lw.length > 2) candidates.push(lw.slice(0, -1));
+    if (lw.endsWith("ied") && lw.length > 4) candidates.push(lw.slice(0, -3) + "y");
+    if (lw.endsWith("ed") && lw.length > 3) {
+      candidates.push(lw.slice(0, -2), lw.slice(0, -1));
+      if (lw.length > 4 && lw[lw.length - 3] === lw[lw.length - 4]) {
+        candidates.push(lw.slice(0, -3));
+      }
+    }
+    if (lw.endsWith("ing") && lw.length > 4) {
+      candidates.push(lw.slice(0, -3), lw.slice(0, -3) + "e");
+      if (lw.length > 5 && lw[lw.length - 4] === lw[lw.length - 5]) {
+        candidates.push(lw.slice(0, -4));
+      }
+    }
+    if (lw.endsWith("ly") && lw.length > 4) {
+      candidates.push(lw.slice(0, -2));
+      if (lw.endsWith("ily")) candidates.push(lw.slice(0, -3) + "y");
+    }
+    if (lw.endsWith("er") && lw.length > 4) {
+      candidates.push(lw.slice(0, -2), lw.slice(0, -1));
+    }
+    if (lw.endsWith("est") && lw.length > 5) {
+      candidates.push(lw.slice(0, -3), lw.slice(0, -2));
+    }
+
+    for (const c of candidates) {
+      if (this.offlineDict[c]) return this.offlineDict[c];
+    }
+    return null;
+  }
+
+  searchDictionary(query = "", mode = "search") {
+    const bookmarkSet = new Set(this.userState.bookmarkedWords || []);
+    if (mode === "bookmarks") {
+      const list = Array.from(bookmarkSet).map((w) => {
+        const entry = this.offlineDict[w] || {
+          w,
+          p: "",
+          zh: "生词本收藏词汇（点击查看完整在线释义）",
+          t: ["生词本"],
+          c: 0,
+        };
+        return this._toSummaryItem(entry);
+      });
+      return list;
+    }
+
+    if (mode === "pat_top") {
+      return this.offlineDictValues
+        .filter((e) => (e.c || 0) > 0 || e.patTip)
+        .sort((a, b) => {
+          const aCore = a.patTip ? 1 : 0;
+          const bCore = b.patTip ? 1 : 0;
+          if (aCore !== bCore) return bCore - aCore;
+          return (b.c || 0) - (a.c || 0);
+        })
+        .slice(0, 100)
+        .map((e) => this._toSummaryItem(e));
+    }
+
+    const q = String(query || "").trim().toLowerCase();
+    if (!q) {
+      return this.searchDictionary("", "pat_top").slice(0, 30);
+    }
+
+    const isChinese = /[\u4e00-\u9fff]/.test(q);
+    const matches = [];
+    for (const e of this.offlineDictValues) {
+      if (isChinese) {
+        if ((e.zh && e.zh.includes(q)) || (e.patTip && e.patTip.includes(q))) {
+          matches.push({ entry: e, rank: e.patTip ? 0 : e.c > 0 ? 1 : 2 });
+        }
+      } else {
+        if (e.w === q) matches.push({ entry: e, rank: 0 });
+        else if (e.w.startsWith(q)) {
+          matches.push({ entry: e, rank: e.patTip ? 1 : e.c > 0 ? 2 : 3 });
+        }
+      }
+    }
+
+    matches.sort((a, b) => {
+      if (a.rank !== b.rank) return a.rank - b.rank;
+      if ((b.entry.c || 0) !== (a.entry.c || 0)) {
+        return (b.entry.c || 0) - (a.entry.c || 0);
+      }
+      return a.entry.w.length - b.entry.w.length;
+    });
+
+    return matches.slice(0, 35).map((m) => this._toSummaryItem(m.entry));
+  }
+
+  async lookupWord(rawQuery) {
+    const cleaned = String(rawQuery || "")
+      .replace(/^[^a-zA-Z\u4e00-\u9fff]+|[^a-zA-Z\u4e00-\u9fff]+$/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+
+    if (!cleaned) {
+      return {
+        found: false,
+        query: "",
+        word: "",
+        phonetic: "",
+        zh: "",
+        en: "",
+        lemma: "",
+        tags: [],
+        patCount: 0,
+        patTip: "",
+        examples: [],
+        isBookmarked: false,
+        isMastered: false,
+        source: "not_found",
+        suggestions: this.searchDictionary("", "pat_top").slice(0, 12),
+      };
+    }
+
+    const masteredSet = new Set(this.userState.masteredWords || []);
+    const bookmarkSet = new Set(this.userState.bookmarkedWords || []);
+
+    // 1. Check offline PAT + ECDICT dictionary (single word or hyphenated term)
+    if (!cleaned.includes(" ") && !/[\u4e00-\u9fff]/.test(cleaned)) {
+      const hit = this._findOfflineEntry(cleaned);
+      if (hit) {
+        // Also merge lemma's patTip or examples if inflected form didn't carry them
+        const baseLemma = hit.l && this.offlineDict[hit.l] ? this.offlineDict[hit.l] : null;
+        const patTip = hit.patTip || baseLemma?.patTip || "";
+        const examples = hit.ex || baseLemma?.ex || [];
+        const patCount = Math.max(hit.c || 0, baseLemma?.c || 0);
+        return {
+          found: true,
+          query: cleaned,
+          word: hit.w,
+          phonetic: hit.p || baseLemma?.p || "",
+          zh: hit.zh,
+          en: hit.en || baseLemma?.en || "",
+          lemma: hit.l || (hit.w !== cleaned.toLowerCase() ? hit.w : ""),
+          tags: hit.t || [],
+          patCount,
+          patTip,
+          examples,
+          isBookmarked: bookmarkSet.has(hit.w),
+          isMastered: masteredSet.has(hit.w),
+          source: "offline+pat",
+          suggestions: this.searchDictionary(hit.w.slice(0, 4), "search")
+            .filter((x) => x.word !== hit.w)
+            .slice(0, 6),
+        };
+      }
+    }
+
+    // 2. Fallback to Youdao Live Dictionary Suggest/Translate API (handles phrases, proper terms, or Chinese->English)
+    try {
+      const url = `https://dict.youdao.com/suggest?num=5&doctype=json&q=${encodeURIComponent(
+        cleaned
+      )}`;
+      const yd = await fetchJsonHttps(url, 5000);
+      const entries = yd?.data?.entries || [];
+      if (entries.length > 0) {
+        const top = entries[0];
+        const wKey = (top.entry || cleaned).toLowerCase();
+        const localMatch = this.offlineDict[wKey];
+        return {
+          found: true,
+          query: cleaned,
+          word: top.entry || cleaned,
+          phonetic: localMatch?.p || "",
+          zh: entries
+            .slice(0, 3)
+            .map((e, i) => (i === 0 ? e.explain : `• ${e.entry}: ${e.explain}`))
+            .join("\n"),
+          en: localMatch?.en || "",
+          lemma: localMatch?.l || "",
+          tags: localMatch?.t || ["在线词典"],
+          patCount: localMatch?.c || 0,
+          patTip: localMatch?.patTip || "",
+          examples: localMatch?.ex || [],
+          isBookmarked: bookmarkSet.has(wKey),
+          isMastered: masteredSet.has(wKey),
+          source: "youdao",
+          suggestions: this.searchDictionary(cleaned.slice(0, 3), "search").slice(
+            0,
+            6
+          ),
+        };
+      }
+    } catch {
+      // network offline — continue to graceful suggestions
+    }
+
+    const suggestions = this.searchDictionary(cleaned.slice(0, 3), "search").slice(
+      0,
+      8
+    );
+    return {
+      found: false,
+      query: cleaned,
+      word: cleaned,
+      phonetic: "",
+      zh: "未在本地词库中找到精确词条（你仍可点击右上角喇叭用神经网络语音模型朗读该词/句）。",
+      en: "",
+      lemma: "",
+      tags: [],
+      patCount: 0,
+      patTip: "",
+      examples: [],
+      isBookmarked: bookmarkSet.has(cleaned.toLowerCase()),
+      isMastered: false,
+      source: "not_found",
+      suggestions,
+    };
+  }
+
+  /* ================= Existing Core Study Methods ================= */
   getSummaryProblems() {
     const recs = this.userState.problemRecords || {};
     return this.problems.map((p) => ({
@@ -194,7 +643,6 @@ class PatCoachEngine {
       Math.max(currentPredictedScore + 4, currentPredictedScore + gainFromHours)
     );
 
-    // Diagnostic pathology summary
     const strengths = [];
     const algoGaps = [];
     const englishGaps = [];
@@ -209,7 +657,6 @@ class PatCoachEngine {
       }
     }
 
-    // Build curated 72-problem high-ROI ordered curriculum
     const stageCurriculum = [
       {
         phase: "英语破冰 + 补齐缺口",
@@ -332,7 +779,6 @@ class PatCoachEngine {
       },
     ];
 
-    // Filter out already AC problems and backfill from remaining high-pass-rate problems
     const used = new Set(acSet);
     const fallbackPool = this.problems
       .filter((p) => !used.has(p.id))
@@ -566,6 +1012,20 @@ class PatCoachEngine {
       else set.add(w);
       this.userState.masteredWords = Array.from(set);
     }
+    if (payload.toggleBookmark) {
+      const w = String(payload.toggleBookmark).toLowerCase();
+      const set = new Set(this.userState.bookmarkedWords || []);
+      if (set.has(w)) set.delete(w);
+      else set.add(w);
+      this.userState.bookmarkedWords = Array.from(set);
+    }
+    if (payload.ttsSettings) {
+      this.userState.ttsSettings = {
+        ...DEFAULT_TTS_SETTINGS,
+        ...(this.userState.ttsSettings || {}),
+        ...payload.ttsSettings,
+      };
+    }
     if (payload.problemId) {
       const pid = String(payload.problemId);
       const prev = this.userState.problemRecords[pid] || {
@@ -693,7 +1153,10 @@ class PatCoachEngine {
         `本题时限仅 ${problem.timeLimitMs}ms：检测到裸 input()，大数据量易触发 TLE 超时，建议改用 sys.stdin.read().split()。`
       );
     }
-    if (/\bdef\s+\w+[\s\S]*recursion|dfs|build/i.test(code) && !/setrecursionlimit/.test(code)) {
+    if (
+      /\bdef\s+\w+[\s\S]*recursion|dfs|build/i.test(code) &&
+      !/setrecursionlimit/.test(code)
+    ) {
       warnings.push(
         "检测到递归/DFS 写法但未设置 sys.setrecursionlimit(30000)，退化链状树/图易触发 RecursionError 非零返回 (NZEC)。"
       );

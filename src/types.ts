@@ -142,12 +142,21 @@ export interface DiagnosticQuestion {
   explanation: string;
 }
 
+export interface TtsSettings {
+  voice: string;
+  rate: string;
+  autoSpeakFlashcard: boolean;
+  selectionLookup: boolean;
+}
+
 export interface UserState {
   examDate: string;
   dailyHours: number;
   targetScore: number;
   activeBlocker: string;
   masteredWords: string[];
+  bookmarkedWords: string[];
+  ttsSettings: TtsSettings;
   problemRecords: Record<
     string,
     { status: string; draftCode: string; note: string; updatedAt?: string }
@@ -167,6 +176,49 @@ export interface UserState {
     mockScore: number | null;
     note: string;
   }[];
+}
+
+export interface DictExample {
+  pid: string;
+  title: string;
+  sentence: string;
+}
+
+export interface DictEntrySummary {
+  word: string;
+  phonetic: string;
+  zhShort: string;
+  tags: string[];
+  patCount: number;
+  patTip?: string;
+  isBookmarked: boolean;
+  isMastered: boolean;
+}
+
+export interface DictLookupResult {
+  found: boolean;
+  query: string;
+  word: string;
+  phonetic: string;
+  zh: string;
+  en: string;
+  lemma: string;
+  tags: string[];
+  patCount: number;
+  patTip: string;
+  examples: DictExample[];
+  isBookmarked: boolean;
+  isMastered: boolean;
+  source: "offline+pat" | "youdao" | "not_found";
+  suggestions: DictEntrySummary[];
+}
+
+export interface TtsSynthesizeResponse {
+  ok: boolean;
+  audioDataUrl?: string;
+  cached?: boolean;
+  voice?: string;
+  error?: string;
 }
 
 export interface BootstrapPayload {
@@ -252,6 +304,16 @@ export interface PatCoachAPI {
     code: string;
     customInput?: string;
   }) => Promise<RunPythonResponse>;
+  lookupWord: (query: string) => Promise<DictLookupResult>;
+  searchDictionary: (
+    query: string,
+    mode?: "search" | "bookmarks" | "pat_top"
+  ) => Promise<DictEntrySummary[]>;
+  synthesizeSpeech: (payload: {
+    text: string;
+    voice?: string;
+    rate?: string;
+  }) => Promise<TtsSynthesizeResponse>;
   toggleHud: () => Promise<{ open: boolean }>;
   openExternal: (url: string) => Promise<{ ok: boolean }>;
 }

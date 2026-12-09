@@ -1,18 +1,22 @@
 import React, { useMemo, useState } from "react";
-import { BookOpen, Check, Search, ShieldAlert } from "lucide-react";
+import { BookMarked, BookOpen, Check, Search, ShieldAlert } from "lucide-react";
 import type { BootstrapPayload } from "../types";
+import { SpeakButton } from "./DictionaryPlugin";
 
 interface Props {
   data: BootstrapPayload;
   onRefresh: (next: Partial<BootstrapPayload>) => void;
   onOpenProblem: (pid: string) => void;
+  onOpenDictionary: (word?: string) => void;
 }
 
 export const VocabularyView: React.FC<Props> = ({
   data,
   onRefresh,
   onOpenProblem,
+  onOpenDictionary,
 }) => {
+  const ttsSettings = data.userState.ttsSettings;
   const [q, setQ] = useState("");
   const [mod, setMod] = useState("all");
   const [st, setSt] = useState("unmastered");
@@ -94,8 +98,17 @@ export const VocabularyView: React.FC<Props> = ({
                   className="grid grid-cols-12 gap-4 py-3 text-xs items-start"
                 >
                   <div className="col-span-5 space-y-1">
-                    <div className="font-mono font-semibold text-indigo-700">
-                      {sp.pattern}
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <div className="font-mono font-semibold text-indigo-700">
+                        {sp.pattern}
+                      </div>
+                      <SpeakButton
+                        text={sp.pattern.split("/")[0].replace(/\.\.\./g, " ")}
+                        idKey={`sp_${i}`}
+                        voice={ttsSettings?.voice}
+                        rate={ttsSettings?.rate}
+                        size="xs"
+                      />
                     </div>
                     <div className="text-slate-500">{sp.translation}</div>
                   </div>
@@ -172,9 +185,22 @@ export const VocabularyView: React.FC<Props> = ({
             >
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-base font-bold text-indigo-700">
-                    {w.word}
-                  </span>
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span
+                      onClick={() => onOpenDictionary(w.word)}
+                      title="点击查看完整词典音标与真题例句"
+                      className="font-mono text-base font-bold text-indigo-700 hover:underline cursor-pointer truncate"
+                    >
+                      {w.word}
+                    </span>
+                    <SpeakButton
+                      text={w.word}
+                      idKey={`vocab_${w.word}`}
+                      voice={ttsSettings?.voice}
+                      rate={ttsSettings?.rate}
+                      size="xs"
+                    />
+                  </div>
                   <button
                     type="button"
                     onClick={() => toggleWord(w.word)}
@@ -197,7 +223,13 @@ export const VocabularyView: React.FC<Props> = ({
               </div>
 
               <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5 text-[11px] text-slate-400">
-                <span>真题出现 {w.corpusCount} 次</span>
+                <button
+                  type="button"
+                  onClick={() => onOpenDictionary(w.word)}
+                  className="inline-flex items-center gap-1 text-indigo-600 font-semibold hover:underline cursor-pointer"
+                >
+                  <BookMarked className="h-3 w-3" /> 词典例句 ({w.corpusCount}次)
+                </button>
                 <div className="flex gap-1">
                   {w.exampleProblems.slice(0, 3).map((pid) => (
                     <button

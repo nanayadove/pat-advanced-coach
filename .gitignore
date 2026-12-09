@@ -2,8 +2,9 @@
 data/raw_pintia/
 data/raw_repos/
 
-# Personal local runtime study progress (auto-created on first launch)
+# Personal local runtime study progress & neural TTS audio cache
 data/user_progress.json
+data/tts_cache/
 
 # Python / Node / OS / Editor artifacts
 __pycache__/

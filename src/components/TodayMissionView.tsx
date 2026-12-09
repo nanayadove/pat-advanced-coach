@@ -19,11 +19,14 @@ import CodeMirror from "@uiw/react-codemirror";
 import { python } from "@codemirror/lang-python";
 import { oneDark } from "@codemirror/theme-one-dark";
 import type { BootstrapPayload, ProblemSummary } from "../types";
+import { SpeakButton } from "./DictionaryPlugin";
+import { speakText, stopSpeech } from "../utils/ttsPlayer";
 
 interface Props {
   data: BootstrapPayload;
   onRefresh: (next: Partial<BootstrapPayload>) => void;
   onOpenProblem: (pid: string) => void;
+  onOpenDictionary: (word?: string) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -31,9 +34,11 @@ export const TodayMissionView: React.FC<Props> = ({
   data,
   onRefresh,
   onOpenProblem,
+  onOpenDictionary,
   onNotify,
 }) => {
   const { todayMission: m, adaptivePlan: plan } = data;
+  const ttsSettings = data.userState.ttsSettings;
   const [wordModalOpen, setWordModalOpen] = useState(false);
   const [wordIdx, setWordIdx] = useState(0);
   const [flipped, setFlipped] = useState(false);
@@ -48,6 +53,28 @@ export const TodayMissionView: React.FC<Props> = ({
   const step3Done = m.problemsDoneCount >= m.problemsTotalCount;
   const doneSteps = (step1Done ? 1 : 0) + (step2Done ? 1 : 0) + (step3Done ? 1 : 0);
   const activeStep = !step1Done ? 1 : !step2Done ? 2 : 3;
+
+  // Auto-pronounce current flashcard word/sentence when modal is open & autoSpeakFlashcard enabled
+  useEffect(() => {
+    if (!wordModalOpen) {
+      stopSpeech();
+      return;
+    }
+    if (ttsSettings?.autoSpeakFlashcard === false) return;
+    if (wordIdx < m.words.length) {
+      const w = m.words[wordIdx];
+      speakText(w.word, `fc_auto_${w.word}`, {
+        voice: ttsSettings?.voice,
+        rate: ttsSettings?.rate,
+      });
+    } else if (m.sentence?.pattern) {
+      const cleanSentence = m.sentence.pattern.split("/")[0].replace(/\.\.\./g, " ");
+      speakText(cleanSentence, `fc_auto_sent`, {
+        voice: ttsSettings?.voice,
+        rate: ttsSettings?.rate,
+      });
+    }
+  }, [wordModalOpen, wordIdx, m.words, m.sentence, ttsSettings?.autoSpeakFlashcard, ttsSettings?.voice, ttsSettings?.rate]);
 
   // Keyboard shortcuts inside flashcard sprint modal
   useEffect(() => {
@@ -460,8 +487,29 @@ export const TodayMissionView: React.FC<Props> = ({
                         <span>真题出现 {w.corpusCount} 次 · 点击卡片或按空格查看解析</span>
                       </div>
                       <div className="mt-4 text-center">
-                        <div className="font-mono text-3xl font-bold tracking-tight text-indigo-600">
-                          {w.word}
+                        <div className="flex items-center justify-center gap-3">
+                          <div className="font-mono text-3xl font-bold tracking-tight text-indigo-600">
+                            {w.word}
+                          </div>
+                          <SpeakButton
+                            text={w.word}
+                            idKey={`fc_btn_${w.word}`}
+                            voice={ttsSettings?.voice}
+                            rate={ttsSettings?.rate}
+                            label="发音"
+                          />
+                        </div>
+                        <div className="mt-2">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpenDictionary(w.word);
+                            }}
+                            className="text-[11.5px] font-semibold text-indigo-600 hover:underline cursor-pointer"
+                          >
+                            在词典中查看音标与真题原句 &rarr;
+                          </button>
                         </div>
                         {flipped ? (
                           <div className="mt-4 space-y-2.5 text-left border-t border-slate-200/80 pt-4">
@@ -520,9 +568,18 @@ export const TodayMissionView: React.FC<Props> = ({
             ) : (
               <div className="mt-5 space-y-4">
                 <div className="rounded-2xl border border-indigo-200 bg-indigo-50/50 p-5 space-y-3">
-                  <span className="inline-block rounded-md bg-indigo-600 px-2.5 py-0.5 text-xs font-semibold text-white">
-                    今日必背考场生死句式（{m.sentence.trapLevel}）
-                  </span>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-block rounded-md bg-indigo-600 px-2.5 py-0.5 text-xs font-semibold text-white">
+                      今日必背考场生死句式（{m.sentence.trapLevel}）
+                    </span>
+                    <SpeakButton
+                      text={m.sentence.pattern.split("/")[0].replace(/\.\.\./g, " ")}
+                      idKey="fc_sent_btn"
+                      voice={ttsSettings?.voice}
+                      rate={ttsSettings?.rate}
+                      label="朗读句式"
+                    />
+                  </div>
                   <div className="font-mono text-sm font-bold text-slate-900">
                     {m.sentence.pattern}
                   </div>
