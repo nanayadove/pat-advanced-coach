@@ -36,6 +36,8 @@ import {
   togglePauseSpeech,
   useTtsState,
 } from "../utils/ttsPlayer";
+import { formatClock } from "./PatPetWidget";
+import type { PetStateSnapshot } from "../types";
 
 const STARTER_PY_CODE = `import sys
 sys.setrecursionlimit(30000)
@@ -55,9 +57,12 @@ if __name__ == "__main__":
 interface Props {
   data: BootstrapPayload;
   problemId: string;
+  petState: PetStateSnapshot;
   onSelectProblem: (pid: string) => void;
   onBackToMission: () => void;
   onOpenDictionary: (word?: string) => void;
+  onProblemAc: (pid: string) => void;
+  onPromptPetTimer: () => void;
   onRefresh: (next: Partial<BootstrapPayload>) => void;
   onNotify: (msg: string) => void;
 }
@@ -230,9 +235,12 @@ function renderPatMarkdown(
 export const SandboxView: React.FC<Props> = ({
   data,
   problemId,
+  petState,
   onSelectProblem,
   onBackToMission,
   onOpenDictionary,
+  onProblemAc,
+  onPromptPetTimer,
   onRefresh,
   onNotify,
 }) => {
@@ -307,6 +315,7 @@ export const SandboxView: React.FC<Props> = ({
   };
 
   const handleMarkAcAndAdvance = async () => {
+    onProblemAc(problemId);
     await persistRecord("ac_python");
     const nextUnsolved = data.todayMission.problems.find(
       (x) => x.id !== problemId && !x.isSolved
@@ -351,55 +360,75 @@ export const SandboxView: React.FC<Props> = ({
   return (
     <div className="flex h-full flex-col bg-slate-100/70">
       {/* Top IDE Sub-Header */}
-      <div className="flex items-center justify-between border-b border-slate-200 bg-white px-4 py-2.5">
-        <div className="flex items-center gap-2.5">
+      <div className="flex items-center justify-between gap-2 border-b border-slate-200 bg-white px-3.5 py-2 overflow-x-auto">
+        <div className="flex items-center gap-2 min-w-0 shrink-0">
           <button
             type="button"
             onClick={onBackToMission}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 cursor-pointer"
+            className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 cursor-pointer"
           >
-            <ArrowLeft className="h-3.5 w-3.5" /> 今日 3 步清单
+            <ArrowLeft className="h-3.5 w-3.5" /> 今日清单
           </button>
 
           <button
             type="button"
             onClick={() => setDrawerOpen((o) => !o)}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+            className={`inline-flex shrink-0 whitespace-nowrap items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
               drawerOpen
                 ? "border-indigo-300 bg-indigo-50 text-indigo-700"
                 : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
             }`}
           >
             <ListFilter className="h-3.5 w-3.5" />
-            {drawerOpen ? "收起 179 题库" : "全部 179 题库"}
+            {drawerOpen ? "收起题库" : "179 题库"}
           </button>
 
           {p && (
-            <div className="flex items-center gap-2 pl-2">
-              <span className="font-mono text-sm font-bold text-slate-900">
+            <div className="flex items-center gap-1.5 pl-1 min-w-0">
+              <span className="font-mono text-sm font-bold text-slate-900 whitespace-nowrap">
                 {p.id}. {p.title}
               </span>
-              <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-semibold text-indigo-700">
-                {p.score} 分
+              <span className="shrink-0 whitespace-nowrap rounded-md bg-indigo-50 px-1.5 py-0.5 text-xs font-semibold text-indigo-700">
+                {p.score}分
               </span>
-              <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-xs text-slate-600">
-                {p.timeLimitMs} ms
+              <span className="shrink-0 whitespace-nowrap rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-xs text-slate-600">
+                {p.timeLimitMs}ms
               </span>
-              <span className="text-xs text-slate-400">
-                官方通过率 {(p.passRate * 100).toFixed(1)}%
-              </span>
+              {petState.problem?.id === p.id && (
+                <button
+                  type="button"
+                  onClick={onPromptPetTimer}
+                  className="ml-0.5 inline-flex shrink-0 whitespace-nowrap items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 font-mono text-[11px] text-slate-600 hover:border-indigo-300 hover:bg-indigo-50/70 transition-colors cursor-pointer"
+                  title="点击唤起小派桌宠切换阅读/审题/编码计时"
+                >
+                  <span className={petState.phase === "reading" && petState.running ? "font-bold text-sky-600" : ""}>
+                    读 {formatClock(petState.readingSec)}
+                  </span>
+                  <span className="text-slate-300">|</span>
+                  <span className={petState.phase === "analysis" && petState.running ? "font-bold text-violet-600" : ""}>
+                    审 {formatClock(petState.analysisSec)}
+                  </span>
+                  <span className="text-slate-300">|</span>
+                  <span className={petState.phase === "coding" && petState.running ? "font-bold text-emerald-600" : ""}>
+                    码 {formatClock(petState.codingSec)}
+                  </span>
+                </button>
+              )}
             </div>
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 shrink-0">
           <select
             value={status}
             onChange={async (e) => {
+              if (e.target.value === "ac_python") {
+                onProblemAc(problemId);
+              }
               await persistRecord(e.target.value);
               onNotify(`已更新 ${problemId} 掌握状态`);
             }}
-            className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 focus:border-indigo-500 focus:outline-none"
+            className="shrink-0 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs font-semibold text-slate-700 focus:border-indigo-500 focus:outline-none"
           >
             <option value="todo">状态：未开始</option>
             <option value="learning">状态：攻克中</option>
@@ -410,10 +439,10 @@ export const SandboxView: React.FC<Props> = ({
           <button
             type="button"
             onClick={() => setCode(STARTER_PY_CODE)}
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 cursor-pointer"
+            className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 cursor-pointer"
             title="重置为干净的快读骨架代码"
           >
-            <RotateCcw className="h-3.5 w-3.5" /> 重置骨架
+            <RotateCcw className="h-3.5 w-3.5" /> 骨架
           </button>
 
           <button
@@ -422,16 +451,16 @@ export const SandboxView: React.FC<Props> = ({
               await persistRecord();
               onNotify(`已保存 ${problemId} 代码草稿`);
             }}
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 cursor-pointer"
+            className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 cursor-pointer"
           >
-            <Save className="h-3.5 w-3.5" /> 保存草稿
+            <Save className="h-3.5 w-3.5" /> 保存
           </button>
 
           <button
             type="button"
             disabled={running}
             onClick={() => handleRun(false)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50 shadow-xs cursor-pointer"
+            className="inline-flex shrink-0 whitespace-nowrap items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50 shadow-xs cursor-pointer"
           >
             <Play className="h-3.5 w-3.5 fill-current" />
             {running ? "评测中..." : "运行样例 (Ctrl+Enter)"}

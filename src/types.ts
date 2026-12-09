@@ -157,6 +157,49 @@ export interface CacheStats {
   autoCleanCacheOnExit: boolean;
 }
 
+export interface ProblemTiming {
+  readingSec: number;
+  analysisSec: number;
+  codingSec: number;
+  updatedAt?: string;
+}
+
+export type TimerPhase = "idle" | "reading" | "analysis" | "coding";
+
+export interface PetProblemContext {
+  id: string;
+  title: string;
+  score: number;
+  primaryCategory: string;
+  wordCount: number;
+  isSolved: boolean;
+}
+
+export interface PetStateSnapshot {
+  problem: PetProblemContext | null;
+  inProblemPage: boolean;
+  phase: TimerPhase;
+  running: boolean;
+  readingSec: number;
+  analysisSec: number;
+  codingSec: number;
+  readingBudgetSec: number;
+  analysisBudgetSec: number;
+  codingBudgetSec: number;
+  promptOpen: boolean;
+  celebrationMsg: string | null;
+  hudPoppedOut: boolean;
+}
+
+export type PetCommand =
+  | { type: "start_phase"; phase: Exclude<TimerPhase, "idle"> }
+  | { type: "toggle_pause" }
+  | { type: "reset_phase"; phase?: Exclude<TimerPhase, "idle"> | "all" }
+  | { type: "dismiss_prompt" }
+  | { type: "clear_celebration" }
+  | { type: "dock_back" }
+  | { type: "focus_main" };
+
 export interface UserState {
   examDate: string;
   dailyHours: number;
@@ -167,7 +210,13 @@ export interface UserState {
   ttsSettings: TtsSettings;
   problemRecords: Record<
     string,
-    { status: string; draftCode: string; note: string; updatedAt?: string }
+    {
+      status: string;
+      draftCode: string;
+      note: string;
+      timing?: ProblemTiming;
+      updatedAt?: string;
+    }
   >;
   diagnosticResult?: {
     totalScore: number;
@@ -330,6 +379,15 @@ export interface PatCoachAPI {
     freedKb: number;
   }>;
   toggleHud: () => Promise<{ open: boolean }>;
+  getHudStatus: () => Promise<{ open: boolean }>;
+  pushPetState: (state: PetStateSnapshot) => Promise<{ ok: boolean }>;
+  getPetState: () => Promise<PetStateSnapshot | null>;
+  sendPetCommand: (cmd: PetCommand) => Promise<{ ok: boolean }>;
+  setHudIgnoreMouse: (ignore: boolean) => void;
+  moveHudBy: (dx: number, dy: number) => void;
+  onPetStateChanged: (cb: (state: PetStateSnapshot) => void) => () => void;
+  onPetCommand: (cb: (cmd: PetCommand) => void) => () => void;
+  onHudStatusChanged: (cb: (payload: { open: boolean }) => void) => () => void;
   openExternal: (url: string) => Promise<{ ok: boolean }>;
 }
 

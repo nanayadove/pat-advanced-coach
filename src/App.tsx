@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   BookMarked,
   BookOpen,
@@ -9,12 +9,22 @@ import {
   TerminalSquare,
   TrendingUp,
 } from "lucide-react";
-import type { BootstrapPayload } from "./types";
+import type {
+  BootstrapPayload,
+  LexiconWord,
+  PetCommand,
+  PetStateSnapshot,
+} from "./types";
 import { TodayMissionView } from "./components/TodayMissionView";
 import { SandboxView } from "./components/SandboxView";
 import { VocabularyView } from "./components/VocabularyView";
 import { RoadmapView } from "./components/RoadmapView";
 import { FloatingHudApp } from "./components/FloatingHudApp";
+import {
+  formatClock,
+  getPhaseBudgetsByScore,
+  PatPetWidget,
+} from "./components/PatPetWidget";
 import {
   DictionaryDrawer,
   SelectionDictionaryOverlay,
@@ -29,6 +39,22 @@ declare global {
   }
 }
 
+const INITIAL_PET_STATE: PetStateSnapshot = {
+  problem: null,
+  inProblemPage: false,
+  phase: "idle",
+  running: false,
+  readingSec: 0,
+  analysisSec: 0,
+  codingSec: 0,
+  readingBudgetSec: 300,
+  analysisBudgetSec: 480,
+  codingBudgetSec: 1320,
+  promptOpen: false,
+  celebrationMsg: null,
+  hudPoppedOut: false,
+};
+
 export const App: React.FC = () => {
   const isHudRoute = window.location.hash === "#hud";
   const [data, setData] = useState<BootstrapPayload | null>(null);
@@ -37,6 +63,13 @@ export const App: React.FC = () => {
   const [toast, setToast] = useState<string | null>(null);
   const [dictOpen, setDictOpen] = useState<boolean>(false);
   const [dictQuery, setDictQuery] = useState<string>("contiguous");
+  const [petState, setPetState] = useState<PetStateSnapshot>(INITIAL_PET_STATE);
+
+  const petStateRef = useRef<PetStateSnapshot>(petState);
+  petStateRef.current = petState;
+  const dataRef = useRef<BootstrapPayload | null>(data);
+  dataRef.current = data;
+  const lastEnteredKeyRef = useRef<string>("");
 
   const notify = useCallback((msg: string) => {
     setToast(msg);
@@ -63,8 +96,253 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (!isHudRoute) {
       loadBootstrap();
+      window.patCoach.getHudStatus().then(({ open }) => {
+        setPetState((prev) => ({ ...prev, hudPoppedOut: open }));
+      });
     }
   }, [isHudRoute, loadBootstrap]);
+
+  const handleRefresh = useCallback((partial: Partial<BootstrapPayload>) => {
+    setData((prev) => (prev ? { ...prev, ...partial } : prev));
+  }, []);
+
+  // Persist current problem's separated reading/analysis/coding timing
+  const persistTiming = useCallback(
+    async (
+      pid: string | undefined,
+      readingSec: number,
+      analysisSec: number,
+      codingSec: number
+    ) => {
+      if (!pid) return;
+      if (readingSec === 0 && analysisSec === 0 && codingSec === 0) return;
+      try {
+        const next = await window.patCoach.updateProgress({
+          problemId: pid,
+          timing: { readingSec, analysisSec, codingSec },
+        });
+        handleRefresh(next);
+      } catch {
+        // ignore transient save error
+      }
+    },
+    [handleRefresh]
+  );
+
+  // Auto-detect whenever user navigates into a problem page or switches problem in Sandbox!
+  useEffect(() => {
+    if (isHudRoute || !data) return;
+
+    if (activeTab !== "sandbox") {
+      // Leaving problem page: pause & persist active timing cleanly
+      lastEnteredKeyRef.current = "";
+      const cur = petStateRef.current;
+      if (cur.running && cur.problem) {
+        persistTiming(
+          cur.problem.id,
+          cur.readingSec,
+          cur.analysisSec,
+          cur.codingSec
+        );
+      }
+      setPetState((prev) => ({
+        ...prev,
+        inProblemPage: false,
+        running: false,
+        promptOpen: false,
+      }));
+      return;
+    }
+
+    const enterKey = `sandbox:${selectedPid}`;
+    if (lastEnteredKeyRef.current === enterKey) return;
+
+    // Save previous problem's unsaved timing before loading the new problem
+    const prevPet = petStateRef.current;
+    if (prevPet.problem && prevPet.problem.id !== selectedPid) {
+      persistTiming(
+        prevPet.problem.id,
+        prevPet.readingSec,
+        prevPet.analysisSec,
+        prevPet.codingSec
+      );
+    }
+
+    lastEnteredKeyRef.current = enterKey;
+    const summary = data.problems.find((x) => x.id === selectedPid);
+    if (!summary) return;
+
+    const savedTiming = data.userState.problemRecords?.[selectedPid]?.timing;
+    const budgets = getPhaseBudgetsByScore(summary.score);
+
+    setPetState((prev) => ({
+      ...prev,
+      problem: {
+        id: summary.id,
+        title: summary.title,
+        score: summary.score,
+        primaryCategory: summary.primaryCategory,
+        wordCount: summary.wordCount,
+        isSolved: data.userState.problemRecords?.[selectedPid]?.status === "ac_python",
+      },
+      inProblemPage: true,
+      phase: "idle",
+      running: false,
+      readingSec: savedTiming?.readingSec || 0,
+      analysisSec: savedTiming?.analysisSec || 0,
+      codingSec: savedTiming?.codingSec || 0,
+      ...budgets,
+      // Automatically ask user whether to start reading / analysis timing!
+      promptOpen: true,
+    }));
+  }, [activeTab, data, isHudRoute, persistTiming, selectedPid]);
+
+  // Authoritative 1-second timer tick (separately accumulates Reading / Analysis / Coding)
+  useEffect(() => {
+    if (isHudRoute || !petState.running || petState.phase === "idle") return;
+    let tickCount = 0;
+    const t = setInterval(() => {
+      tickCount += 1;
+      setPetState((prev) => {
+        if (!prev.running || prev.phase === "idle") return prev;
+        const next: PetStateSnapshot = {
+          ...prev,
+          readingSec:
+            prev.phase === "reading" ? prev.readingSec + 1 : prev.readingSec,
+          analysisSec:
+            prev.phase === "analysis" ? prev.analysisSec + 1 : prev.analysisSec,
+          codingSec:
+            prev.phase === "coding" ? prev.codingSec + 1 : prev.codingSec,
+        };
+        if (tickCount % 15 === 0 && next.problem) {
+          persistTiming(
+            next.problem.id,
+            next.readingSec,
+            next.analysisSec,
+            next.codingSec
+          );
+        }
+        return next;
+      });
+    }, 1000);
+    return () => clearInterval(t);
+  }, [isHudRoute, persistTiming, petState.phase, petState.running]);
+
+  // Unified command handler (called by both in-app Pet & popped-out OS transparent Pet!)
+  const handlePetCommand = useCallback(
+    (cmd: PetCommand) => {
+      const cur = petStateRef.current;
+      if (cmd.type === "start_phase") {
+        if (cur.problem) {
+          persistTiming(
+            cur.problem.id,
+            cur.readingSec,
+            cur.analysisSec,
+            cur.codingSec
+          );
+        }
+        setPetState((prev) => ({
+          ...prev,
+          phase: cmd.phase,
+          running: true,
+          promptOpen: false,
+          celebrationMsg: null,
+        }));
+      } else if (cmd.type === "toggle_pause") {
+        if (cur.running && cur.problem) {
+          persistTiming(
+            cur.problem.id,
+            cur.readingSec,
+            cur.analysisSec,
+            cur.codingSec
+          );
+        }
+        setPetState((prev) => ({
+          ...prev,
+          running: prev.phase === "idle" ? false : !prev.running,
+          promptOpen: false,
+        }));
+      } else if (cmd.type === "reset_phase") {
+        const target = cmd.phase || "all";
+        const nextReading =
+          target === "all" || target === "reading" ? 0 : cur.readingSec;
+        const nextAnalysis =
+          target === "all" || target === "analysis" ? 0 : cur.analysisSec;
+        const nextCoding =
+          target === "all" || target === "coding" ? 0 : cur.codingSec;
+        if (cur.problem) {
+          window.patCoach
+            .updateProgress({
+              problemId: cur.problem.id,
+              timing: {
+                readingSec: nextReading,
+                analysisSec: nextAnalysis,
+                codingSec: nextCoding,
+              },
+            })
+            .then((res) => handleRefresh(res))
+            .catch(() => {});
+        }
+        setPetState((prev) => ({
+          ...prev,
+          running: false,
+          phase: target === "all" ? "idle" : prev.phase,
+          readingSec: nextReading,
+          analysisSec: nextAnalysis,
+          codingSec: nextCoding,
+        }));
+      } else if (cmd.type === "dismiss_prompt") {
+        setPetState((prev) => ({ ...prev, promptOpen: false }));
+      } else if (cmd.type === "clear_celebration") {
+        setPetState((prev) => ({ ...prev, celebrationMsg: null }));
+      }
+    },
+    [handleRefresh, persistTiming]
+  );
+
+  // Sync petState -> main process -> OS transparent HUD window
+  useEffect(() => {
+    if (isHudRoute) return;
+    window.patCoach.pushPetState(petState).catch(() => {});
+  }, [isHudRoute, petState]);
+
+  // Listen to OS transparent HUD open/close & remote commands
+  useEffect(() => {
+    if (isHudRoute) return;
+    const unsubCmd = window.patCoach.onPetCommand((cmd) => {
+      handlePetCommand(cmd);
+    });
+    const unsubHud = window.patCoach.onHudStatusChanged(({ open }) => {
+      setPetState((prev) => ({ ...prev, hudPoppedOut: open }));
+    });
+    return () => {
+      unsubCmd();
+      unsubHud();
+    };
+  }, [handlePetCommand, isHudRoute]);
+
+  const handleProblemAc = useCallback(
+    (pid: string) => {
+      const cur = petStateRef.current;
+      if (cur.problem?.id === pid) {
+        const total = cur.readingSec + cur.analysisSec + cur.codingSec;
+        persistTiming(pid, cur.readingSec, cur.analysisSec, cur.codingSec);
+        const msg =
+          total > 0
+            ? `${pid} 已 AC！阅读 ${formatClock(cur.readingSec)} · 审题 ${formatClock(
+                cur.analysisSec
+              )} · 编码 ${formatClock(cur.codingSec)}（共 ${formatClock(total)}）`
+            : `${pid} 已 AC！干得漂亮，继续向冬考 90+ 挺进！`;
+        setPetState((prev) => ({
+          ...prev,
+          running: false,
+          promptOpen: false,
+          celebrationMsg: msg,
+        }));
+      }
+    },
+    [persistTiming]
+  );
 
   useEffect(() => {
     window.__patSwitchView = (tab: NavKey, pid?: string) => {
@@ -99,6 +377,18 @@ export const App: React.FC = () => {
     return () => window.removeEventListener("keydown", onKey);
   }, [isHudRoute]);
 
+  const unmasteredWords = useMemo<LexiconWord[]>(() => {
+    if (!data) return [];
+    const mastered = new Set(data.userState.masteredWords || []);
+    const pool: LexiconWord[] = [];
+    for (const mod of data.englishAnalysis.lexiconModules) {
+      for (const w of mod.words) {
+        if (!mastered.has(w.word)) pool.push({ ...w, moduleName: mod.module });
+      }
+    }
+    return pool;
+  }, [data]);
+
   if (isHudRoute) {
     return <FloatingHudApp />;
   }
@@ -110,10 +400,6 @@ export const App: React.FC = () => {
       </div>
     );
   }
-
-  const handleRefresh = (partial: Partial<BootstrapPayload>) => {
-    setData((prev) => (prev ? { ...prev, ...partial } : prev));
-  };
 
   const openProblemInSandbox = (pid: string) => {
     setSelectedPid(pid);
@@ -166,7 +452,7 @@ export const App: React.FC = () => {
             PAT 甲级冲刺教练
           </span>
           <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10.5px] text-indigo-300">
-            Electron · React 19 · Neural TTS &amp; 词典
+            Electron · React 19 · 小派桌宠
           </span>
         </div>
 
@@ -200,10 +486,15 @@ export const App: React.FC = () => {
           <button
             type="button"
             onClick={() => window.patCoach.toggleHud()}
-            className="inline-flex items-center gap-1 rounded-md bg-slate-800 px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:bg-slate-700 hover:text-white transition-colors cursor-pointer"
-            title="开启或关闭桌面置顶计时与背词浮窗"
+            className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+              petState.hudPoppedOut
+                ? "bg-emerald-600 text-white hover:bg-emerald-500"
+                : "bg-slate-800 text-slate-200 hover:bg-slate-700 hover:text-white"
+            }`}
+            title="把小派桌宠弹出为全桌面透明置顶挂件，或收回窗口内"
           >
-            <Pin className="h-3 w-3" /> 置顶计时浮窗
+            <Pin className="h-3 w-3" />{" "}
+            {petState.hudPoppedOut ? "收回桌宠" : "桌宠桌面置顶"}
           </button>
         </div>
       </header>
@@ -320,9 +611,14 @@ export const App: React.FC = () => {
             <SandboxView
               data={data}
               problemId={selectedPid}
+              petState={petState}
               onSelectProblem={setSelectedPid}
               onBackToMission={() => setActiveTab("today")}
               onOpenDictionary={openDictionary}
+              onProblemAc={handleProblemAc}
+              onPromptPetTimer={() =>
+                setPetState((prev) => ({ ...prev, promptOpen: true }))
+              }
               onRefresh={handleRefresh}
               onNotify={notify}
             />
@@ -363,9 +659,26 @@ export const App: React.FC = () => {
             onNotify={notify}
           />
 
+          {/* DSH-style Desktop Pet Companion (hidden inside main window while popped out to OS desktop) */}
+          {!petState.hudPoppedOut && (
+            <PatPetWidget
+              mode="in-app"
+              petState={petState}
+              wordsPool={unmasteredWords}
+              onCommand={handlePetCommand}
+              onToggleHud={() => window.patCoach.toggleHud()}
+              onWordMastered={async (w) => {
+                const next = await window.patCoach.updateProgress({
+                  toggleWord: w,
+                });
+                handleRefresh(next);
+              }}
+            />
+          )}
+
           {/* Floating Toast Notification */}
           {toast && (
-            <div className="fixed bottom-5 right-6 z-50 rounded-xl border border-slate-800 bg-slate-900 px-4 py-2.5 text-xs font-medium text-white shadow-xl">
+            <div className="fixed bottom-5 left-62 z-50 rounded-xl border border-slate-800 bg-slate-900 px-4 py-2.5 text-xs font-medium text-white shadow-xl">
               {toast}
             </div>
           )}

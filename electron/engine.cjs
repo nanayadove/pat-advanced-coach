@@ -1238,11 +1238,20 @@ class PatCoachEngine {
         draftCode: "",
         note: "",
       };
+      const nextTiming = payload.timing
+        ? {
+            readingSec: Math.max(0, Math.round(Number(payload.timing.readingSec) || 0)),
+            analysisSec: Math.max(0, Math.round(Number(payload.timing.analysisSec) || 0)),
+            codingSec: Math.max(0, Math.round(Number(payload.timing.codingSec) || 0)),
+            updatedAt: new Date().toISOString(),
+          }
+        : prev.timing;
       this.userState.problemRecords[pid] = {
         status: payload.status ?? prev.status,
         draftCode:
           payload.draftCode !== undefined ? payload.draftCode : prev.draftCode,
         note: payload.note !== undefined ? payload.note : prev.note,
+        ...(nextTiming ? { timing: nextTiming } : {}),
         updatedAt: new Date().toISOString(),
       };
     }

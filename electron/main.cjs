@@ -9,6 +9,7 @@ const {
   Menu,
   shell,
   session,
+  screen,
   nativeImage,
 } = require("electron");
 const { PatCoachEngine } = require("./engine.cjs");
@@ -25,6 +26,7 @@ let engine = null;
 let mainWindow = null;
 let hudWindow = null;
 let tray = null;
+let latestPetState = null;
 
 function getEntryUrl(hash = "") {
   const devUrl = process.env.VITE_DEV_SERVER_URL;
@@ -34,6 +36,12 @@ function getEntryUrl(hash = "") {
   const indexHtml = path.join(REPO_ROOT, "dist", "index.html");
   const fileUrl = pathToFileURL(indexHtml).href;
   return hash ? `${fileUrl}#${hash}` : fileUrl;
+}
+
+function broadcastHudStatus(open) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send("pat:hudStatusChanged", { open });
+  }
 }
 
 async function createMainWindow() {
@@ -71,20 +79,37 @@ async function createMainWindow() {
   await mainWindow.loadURL(getEntryUrl());
 }
 
-async function toggleHudWindow() {
-  if (hudWindow && !hudWindow.isDestroyed()) {
+async function toggleHudWindow(forceOpen) {
+  const isOpen = Boolean(hudWindow && !hudWindow.isDestroyed());
+  if (isOpen && forceOpen !== true) {
     hudWindow.close();
     hudWindow = null;
+    broadcastHudStatus(false);
     return { open: false };
   }
+  if (isOpen && forceOpen === true) {
+    hudWindow.showInactive();
+    return { open: true };
+  }
+
+  const workArea = screen.getPrimaryDisplay().workArea;
+  const hudWidth = 370;
+  const hudHeight = 470;
+  const x = Math.max(workArea.x + 12, workArea.x + workArea.width - hudWidth - 18);
+  const y = Math.max(workArea.y + 12, workArea.y + workArea.height - hudHeight - 16);
+
   hudWindow = new BrowserWindow({
-    width: 340,
-    height: 235,
+    width: hudWidth,
+    height: hudHeight,
+    x,
+    y,
     resizable: false,
     frame: false,
+    transparent: true,
+    hasShadow: false,
     alwaysOnTop: true,
     skipTaskbar: true,
-    backgroundColor: "#020617",
+    backgroundColor: "#00000000",
     icon: fs.existsSync(ICON_PATH) ? ICON_PATH : undefined,
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
@@ -93,10 +118,22 @@ async function toggleHudWindow() {
       sandbox: false,
     },
   });
+  hudWindow.setAlwaysOnTop(true, "screen-saver");
+  hudWindow.setIgnoreMouseEvents(true, { forward: true });
+
   hudWindow.on("closed", () => {
     hudWindow = null;
+    broadcastHudStatus(false);
   });
+
   await hudWindow.loadURL(getEntryUrl("hud"));
+  broadcastHudStatus(true);
+  if (latestPetState && hudWindow && !hudWindow.isDestroyed()) {
+    hudWindow.webContents.send("pat:petStateChanged", {
+      ...latestPetState,
+      hudPoppedOut: true,
+    });
+  }
   return { open: true };
 }
 
@@ -118,7 +155,7 @@ function createSystemTray() {
         },
       },
       {
-        label: "切换置顶计时 & 闪卡浮窗",
+        label: "弹出 / 收回桌面置顶桌宠",
         click: () => toggleHudWindow(),
       },
       { type: "separator" },
@@ -171,6 +208,59 @@ function registerIpc() {
     return res;
   });
   ipcMain.handle("pat:toggleHud", () => toggleHudWindow());
+  ipcMain.handle("pat:getHudStatus", () => ({
+    open: Boolean(hudWindow && !hudWindow.isDestroyed()),
+  }));
+  ipcMain.handle("pat:pushPetState", (_e, state) => {
+    latestPetState = state;
+    if (hudWindow && !hudWindow.isDestroyed()) {
+      hudWindow.webContents.send("pat:petStateChanged", state);
+    }
+    return { ok: true };
+  });
+  ipcMain.handle("pat:getPetState", () => latestPetState);
+  ipcMain.handle("pat:sendPetCommand", (_e, cmd) => {
+    if (cmd && cmd.type === "dock_back") {
+      if (hudWindow && !hudWindow.isDestroyed()) {
+        hudWindow.close();
+        hudWindow = null;
+        broadcastHudStatus(false);
+      }
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.show();
+        mainWindow.focus();
+      }
+      return { ok: true };
+    }
+    if (cmd && cmd.type === "focus_main") {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.show();
+        mainWindow.focus();
+      }
+      return { ok: true };
+    }
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send("pat:petCommand", cmd);
+    }
+    return { ok: true };
+  });
+  ipcMain.on("pat:setHudIgnoreMouse", (_e, ignore) => {
+    if (hudWindow && !hudWindow.isDestroyed()) {
+      if (ignore) {
+        hudWindow.setIgnoreMouseEvents(true, { forward: true });
+      } else {
+        hudWindow.setIgnoreMouseEvents(false);
+      }
+    }
+  });
+  ipcMain.on("pat:moveHudBy", (_e, delta) => {
+    if (!hudWindow || hudWindow.isDestroyed() || !delta) return;
+    const dx = Math.round(Number(delta.dx) || 0);
+    const dy = Math.round(Number(delta.dy) || 0);
+    if (dx === 0 && dy === 0) return;
+    const [cx, cy] = hudWindow.getPosition();
+    hudWindow.setPosition(cx + dx, cy + dy, false);
+  });
   ipcMain.handle("pat:openExternal", async (_e, url) => {
     if (typeof url === "string" && /^https?:\/\//i.test(url)) {
       await shell.openExternal(url);
@@ -189,10 +279,11 @@ async function runCapturePreview() {
   const img1 = await mainWindow.webContents.capturePage();
   fs.writeFileSync(outHome, img1.toPNG());
 
+  // Switch into Sandbox 1008 -> pet automatically pops up reading/analysis timer prompt!
   await mainWindow.webContents.executeJavaScript(
-    `window.__patSwitchView && window.__patSwitchView("sandbox", "1001")`
+    `window.__patSwitchView && window.__patSwitchView("sandbox", "1008")`
   );
-  await sleep(1400);
+  await sleep(1500);
 
   const outSandbox = path.join(
     REPO_ROOT,
@@ -202,25 +293,20 @@ async function runCapturePreview() {
   const img2 = await mainWindow.webContents.capturePage();
   fs.writeFileSync(outSandbox, img2.toPNG());
 
-  // Capture English Companion Reader + Smart Dictionary & Neural TTS Drawer
+  // Click "开始阅读" inside pet bubble, wait 1.5s, then expand pet panel to verify separated Reading/Analysis/Coding view
   await mainWindow.webContents.executeJavaScript(`
     (async () => {
-      if (window.__patSwitchView) window.__patSwitchView("sandbox", "1007");
-      await new Promise(r => setTimeout(r, 500));
-      const buttons = Array.from(document.querySelectorAll("button"));
-      const enTab = buttons.find(b => b.textContent && b.textContent.includes("2. 官方英文原题"));
-      if (enTab) enTab.click();
-      if (window.__patOpenDictionary) window.__patOpenDictionary("contiguous");
+      const startRead = document.querySelector("[data-pat-start-reading='true']");
+      if (startRead) startRead.click();
+      await new Promise(r => setTimeout(r, 1500));
+      const petBtn = document.querySelector("[data-pat-pet-avatar='true']");
+      if (petBtn) petBtn.click();
     })();
   `);
-  await sleep(1600);
-  const outDict = path.join(
-    REPO_ROOT,
-    "assets",
-    "desktop_plan_preview_dict.png"
-  );
-  const img3 = await mainWindow.webContents.capturePage();
-  fs.writeFileSync(outDict, img3.toPNG());
+  await sleep(600);
+  const outPet = path.join(REPO_ROOT, "assets", "desktop_plan_preview_pet.png");
+  const imgPet = await mainWindow.webContents.capturePage();
+  fs.writeFileSync(outPet, imgPet.toPNG());
 
   app.quit();
 }
