@@ -53,9 +53,8 @@ def main() -> int:
         def _do_capture() -> None:
             app.processEvents()
             win.grab().save(str(out_path), "PNG")
-            # Also capture Problem Sandbox tab for README showcase
-            win.switch_page(1)
-            win.jump_to_problem("1020")
+            # Also capture Focused Problem Sandbox tab for README showcase
+            win.open_problem_focused("1001", collapse_library=True)
             app.processEvents()
             sandbox_out = out_path.with_name(out_path.stem + "_sandbox.png")
             win.grab().save(str(sandbox_out), "PNG")

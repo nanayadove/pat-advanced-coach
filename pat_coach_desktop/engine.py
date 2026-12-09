@@ -64,6 +64,7 @@ def default_user_state() -> Dict[str, Any]:
         "problemRecords": {},
         "masteredWords": [],
         "checkins": [],
+        "todayMission": {},
     }
 
 
@@ -190,6 +191,9 @@ class PatCoachEngine:
             {
                 "key": "sim_io",
                 "title": "Python3 快读底座 + 字符串与模拟送分题",
+                "plainGoal": "先把 PAT 考场最稳的前 20~40 分送分题拿下，练熟快读与英文输出格式",
+                "templateId": "tpl_io_guard",
+                "sentenceIdx": 0,
                 "enTask": "【生死句式 1~3】精背 tie-breaking / exact None / non-decreasing (<=) + 数字字符串 12 词",
                 "tplTask": "盲敲模板 01（sys.stdin.read 快读 + setrecursionlimit(30000) + 精确四舍五入）",
                 "pids": ["1001", "1005", "1006", "1008", "1035", "1077", "1108", "1140", "1152"],
@@ -197,6 +201,9 @@ class PatCoachEngine:
             {
                 "key": "static_list",
                 "title": "【摸底缺口①】静态链表平铺数组与孤立废节点过滤",
+                "plainGoal": "补齐你摸底错掉的第 1 块算法拼图：5 位地址静态链表与孤立废节点过滤",
+                "templateId": "tpl_static_list",
+                "sentenceIdx": 4,
                 "enTask": "【摸底错题 en_q1 清零】彻底区分 contiguous/consecutive（连续子段）与 subsequence + 链表地址术语",
                 "tplTask": "盲敲模板 04（val/nxt [100005] 平铺一维数组 + while cur != -1 收集真实链表节点）",
                 "pids": ["1032", "1052", "1074", "1097", "1133", "1161", "1165"],
@@ -204,6 +211,9 @@ class PatCoachEngine:
             {
                 "key": "tree_build",
                 "title": "【摸底缺口②】二叉树后序/前序+中序建树与多叉树 DFS/BFS",
+                "plainGoal": "补齐你摸底错掉的第 2 块算法拼图：二叉树遍历还原建树与层序遍历",
+                "templateId": "tpl_tree_build",
+                "sentenceIdx": 5,
                 "enTask": "【摸底错题 en_q4 树术语】精背 postorder / inorder / level-order / zigzag / invert / LCA / leaf 20 词",
                 "tplTask": "盲敲模板 07（idx_map O(1) 切分中后序递归建树 + 双端队列层序遍历 + 哈希祖先 LCA）",
                 "pids": ["1020", "1086", "1102", "1127", "1004", "1053", "1094", "1151", "1178"],
@@ -211,6 +221,9 @@ class PatCoachEngine:
             {
                 "key": "hash_sort",
                 "title": "哈希集合映射 + 多关键字排序与奥运并列排名 (1,1,3)",
+                "plainGoal": "吃透 PAT 题量最大的哈希查找与多级排序破平局（避免审题漏条件丢分）",
+                "templateId": "tpl_sorting",
+                "sentenceIdx": 2,
                 "enTask": "【摸底错题 en_q2 & en_q3 清零】多级破平局优先级箭头标记法 + tied rank (1, 1, 3, 4, 5) 原题拆读",
                 "tplTask": "盲敲模板 02 & 03（dict/set/Counter O(1) 映射 + lambda 元组多级排序与并列排名双变量法）",
                 "pids": ["1041", "1050", "1084", "1120", "1149", "1012", "1025", "1055", "1062", "1141"],
@@ -218,6 +231,9 @@ class PatCoachEngine:
             {
                 "key": "bst_avl_heap",
                 "title": "BST / 完全二叉树 CBT / 堆 Heap / AVL 四种旋转",
+                "plainGoal": "掌握考场几乎每场必出一道的完全二叉树、大小顶堆与平衡树模板题",
+                "templateId": "tpl_bst_avl_heap",
+                "sentenceIdx": 3,
                 "enTask": "【特殊树术语】精背 complete binary tree / mirror BST / min-heap / max-heap / percolate 13 词",
                 "tplTask": "盲敲模板 08（完全二叉树 2*i/2*i+1 数组性质 + 堆根叶路径 DFS + AVL 25行旋转模板）",
                 "pids": ["1043", "1064", "1066", "1115", "1123", "1147", "1155", "1171"],
@@ -225,6 +241,9 @@ class PatCoachEngine:
             {
                 "key": "greedy_bs",
                 "title": "贪心策略 + 双指针滑动窗口 + bisect 二分查找",
+                "plainGoal": "用双指针与二分查找稳过大数据量序列区间题",
+                "templateId": "tpl_greedy_bs",
+                "sentenceIdx": 1,
                 "enTask": "【边界条件英文】精背 upper bound / at least / no more than / optimal / radix / capacity",
                 "tplTask": "盲敲模板 05（区间贪心 + 双指针 O(N) 尺取 + bisect_left/right 二分上下界）",
                 "pids": ["1010", "1033", "1044", "1070", "1085", "1113", "1173", "1177"],
@@ -232,6 +251,9 @@ class PatCoachEngine:
             {
                 "key": "graph_check_dsu",
                 "title": "【摸底错题 en_q4 图论】并查集 DSU + 团/哈密顿/拓扑/染色序列判定",
+                "plainGoal": "拿下近 8 年 PAT 最爱考的 25 分图论套路题：给一串顶点判断是不是团/哈密顿回路/拓扑序",
+                "templateId": "tpl_dsu_graph_check",
+                "sentenceIdx": 6,
                 "enTask": "【图论术语全表】精背 clique / maximal clique / articulation point / Hamiltonian / Eulerian / topological",
                 "tplTask": "盲敲模板 10（路径压缩 DSU + 给定顶点序列 O(K^2)/O(M) 校验图性质稳拿 25 分套路）",
                 "pids": ["1013", "1107", "1118", "1122", "1126", "1142", "1146", "1154"],
@@ -239,6 +261,9 @@ class PatCoachEngine:
             {
                 "key": "graph_dijkstra",
                 "title": "图论堆优化 Dijkstra 多标尺最短路 + DFS 路径回溯",
+                "plainGoal": "把你已具备的最短路优势转化为 30 分压轴题满分代码速度",
+                "templateId": "tpl_dijkstra",
+                "sentenceIdx": 7,
                 "enTask": "【长题干图论快速建模】5 分钟内提炼点权、边权、第二/第三标尺与中心点",
                 "tplTask": "盲敲模板 09（heapq Dijkstra + pre[v] 前驱列表 + DFS 回溯非最优子结构标尺）",
                 "pids": ["1003", "1018", "1030", "1072", "1087", "1111", "1163", "1175"],
@@ -246,11 +271,15 @@ class PatCoachEngine:
             {
                 "key": "math_dp_dfs",
                 "title": "Python 大数/Fraction 分数降维打击 + DFS 剪枝 + 树状数组",
+                "plainGoal": "用 Python 内置 Fraction 与无限精度大数 15 行秒杀 C++ 要写 90 行的数学题",
+                "templateId": "tpl_math_fraction",
+                "sentenceIdx": 0,
                 "enTask": "【数学与逻辑英文】精背 rational number / numerator / denominator / palindromic / factor / werewolf",
                 "tplTask": "盲敲模板 06, 11, 12（fractions.Fraction + 素数筛 + DFS 可行性剪枝 + BIT 二分第K小）",
                 "pids": ["1007", "1057", "1088", "1096", "1103", "1148", "1176", "1179"],
             },
         ]
+        self._tracks_cache = tracks
 
         if blocker == "python_tle":
             tracks.sort(key=lambda t: 0 if t["key"] == "static_list" else 1)
@@ -377,6 +406,165 @@ class PatCoachEngine:
             "schedule": schedule,
         }
 
+    # -------- Guided Today 3-Step Mission --------
+    def _create_mission_batch(self, batch_index: int) -> Dict[str, Any]:
+        plan = self.build_adaptive_plan()
+        tracks = getattr(self, "_tracks_cache", [])
+        tr = tracks[(batch_index - 1) % len(tracks)]
+        recs = self.user_state.get("problemRecords", {})
+        ac_ids = {pid for pid, r in recs.items() if r.get("status") == "ac_python"}
+
+        daily_hours = float(self.user_state.get("dailyHours", 8.0))
+        per_day_count = 4 if daily_hours >= 6.0 else (3 if daily_hours >= 3.5 else 2)
+
+        picks = [pid for pid in tr["pids"] if pid not in ac_ids][:per_day_count]
+        if len(picks) < per_day_count:
+            for p in self.problems:
+                if p["id"] not in ac_ids and p["id"] not in picks and p["pythonStrategy"] != "tight_limit":
+                    picks.append(p["id"])
+                    if len(picks) >= per_day_count:
+                        break
+
+        mastered = set(self.user_state.get("masteredWords", []))
+        # Pick 6 unmastered words (preferring words linked to today's problems first)
+        prob_set = set(picks)
+        prioritized_words = sorted(
+            [w for w in self.all_words if w["word"] not in mastered],
+            key=lambda w: (0 if prob_set.intersection(w.get("exampleProblems", [])) else 1),
+        )
+        chosen_words = [w["word"] for w in prioritized_words[:6]]
+        if len(chosen_words) < 6:
+            for w in self.all_words:
+                if w["word"] not in chosen_words:
+                    chosen_words.append(w["word"])
+                    if len(chosen_words) >= 6:
+                        break
+
+        patterns = self.english_analysis.get("sentencePatterns", [])
+        sent_idx = tr.get("sentenceIdx", 0) % max(1, len(patterns))
+
+        mission = {
+            "batchIndex": batch_index,
+            "date": _today_date().isoformat(),
+            "blockerSnapshot": self.user_state.get("activeBlocker", "english_slow"),
+            "trackKey": tr["key"],
+            "trackTitle": tr["title"],
+            "plainGoal": tr["plainGoal"],
+            "wordKeys": chosen_words,
+            "sentenceIdx": sent_idx,
+            "templateId": tr["templateId"],
+            "templateConfirmed": False,
+            "problemIds": picks,
+            "daysLeftSnapshot": plan["daysLeft"],
+        }
+        self.user_state["todayMission"] = mission
+        self._save_user_state()
+        return mission
+
+    def get_today_mission(self) -> Dict[str, Any]:
+        m = self.user_state.get("todayMission") or {}
+        if not m or not m.get("problemIds") or not m.get("wordKeys"):
+            m = self._create_mission_batch(1)
+
+        word_lookup = {w["word"]: w for w in self.all_words}
+        mastered = set(self.user_state.get("masteredWords", []))
+        words_detail = []
+        for wk in m["wordKeys"]:
+            if wk in word_lookup:
+                item = dict(word_lookup[wk])
+                item["isMastered"] = wk in mastered
+                words_detail.append(item)
+
+        words_done = sum(1 for w in words_detail if w["isMastered"])
+        step1_done = len(words_detail) > 0 and words_done >= len(words_detail)
+
+        tpl = self.template_map.get(m.get("templateId", "tpl_io_guard")) or next(
+            iter(self.template_map.values())
+        )
+        step2_done = bool(m.get("templateConfirmed", False))
+
+        recs = self.user_state.get("problemRecords", {})
+        probs_detail = []
+        for idx, pid in enumerate(m["problemIds"]):
+            p = self.problem_map.get(pid)
+            if not p:
+                continue
+            st = recs.get(pid, {}).get("status", "todo")
+            est_mins = 18 if p["score"] == 20 else (32 if p["score"] == 25 else 45)
+            probs_detail.append(
+                {
+                    "orderNo": idx + 1,
+                    "id": pid,
+                    "title": p["title"],
+                    "score": p["score"],
+                    "category": p["primaryCategory"],
+                    "summaryZh": p["summaryZh"].split("\n")[0][:68],
+                    "pythonStrategy": p["pythonStrategy"],
+                    "estMinutes": est_mins,
+                    "status": st,
+                    "isDone": st == "ac_python",
+                }
+            )
+        probs_done = sum(1 for x in probs_detail if x["isDone"])
+        step3_done = len(probs_detail) > 0 and probs_done >= len(probs_detail)
+
+        patterns = self.english_analysis.get("sentencePatterns", [])
+        sentence = patterns[m.get("sentenceIdx", 0) % len(patterns)] if patterns else {}
+
+        steps_completed = int(step1_done) + int(step2_done) + int(step3_done)
+        if not step1_done:
+            active_step = 1
+        elif not step2_done:
+            active_step = 2
+        elif not step3_done:
+            active_step = 3
+        else:
+            active_step = 4  # All 3 steps done! Ready to check in & unlock next batch
+
+        next_prob_id = next((x["id"] for x in probs_detail if not x["isDone"]), (probs_detail[0]["id"] if probs_detail else "1001"))
+
+        return {
+            "batchIndex": m.get("batchIndex", 1),
+            "trackTitle": m.get("trackTitle", ""),
+            "plainGoal": m.get("plainGoal", ""),
+            "words": words_detail,
+            "wordsDone": words_done,
+            "wordsTotal": len(words_detail),
+            "sentence": sentence,
+            "step1Done": step1_done,
+            "template": tpl,
+            "step2Done": step2_done,
+            "problems": probs_detail,
+            "problemsDone": probs_done,
+            "problemsTotal": len(probs_detail),
+            "step3Done": step3_done,
+            "stepsCompleted": steps_completed,
+            "activeStep": active_step,
+            "nextProblemId": next_prob_id,
+        }
+
+    def confirm_today_template(self, confirmed: bool = True) -> None:
+        m = self.user_state.get("todayMission")
+        if not m:
+            m = self._create_mission_batch(1)
+        m["templateConfirmed"] = confirmed
+        self.user_state["todayMission"] = m
+        self._save_user_state()
+
+    def complete_mission_and_advance(self, hours: float, note: str = "") -> Dict[str, Any]:
+        cur = self.get_today_mission()
+        solved_now = [p["id"] for p in cur["problems"] if p["isDone"]]
+        self.submit_checkin(
+            hours=hours,
+            solved_ids=solved_now,
+            blocker=self.user_state.get("activeBlocker"),
+            mock_score=None,
+            note=note or f"完成第 {cur['batchIndex']} 关任务：{cur['trackTitle']}",
+        )
+        next_idx = int(cur["batchIndex"]) + 1
+        self._create_mission_batch(next_idx)
+        return self.build_adaptive_plan()
+
     # -------- Mutations --------
     def update_plan_settings(
         self, exam_date: str, daily_hours: float, target_score: int, active_blocker: str
@@ -385,7 +573,11 @@ class PatCoachEngine:
         self.user_state["dailyHours"] = round(float(daily_hours), 1)
         self.user_state["targetScore"] = int(target_score)
         self.user_state["activeBlocker"] = active_blocker
-        self._save_user_state()
+        cur_m = self.get_today_mission()
+        if cur_m["problemsDone"] == 0:
+            self._create_mission_batch(int(cur_m["batchIndex"]))
+        else:
+            self._save_user_state()
         return self.build_adaptive_plan()
 
     def update_problem_record(

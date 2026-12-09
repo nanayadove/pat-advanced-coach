@@ -1,10 +1,9 @@
 from __future__ import annotations
 
 import html
-from pathlib import Path
 from typing import Dict, List, Optional
 
-from PyQt5.QtCore import Qt, QThread, pyqtSignal
+from PyQt5.QtCore import QDate, Qt, QThread, pyqtSignal
 from PyQt5.QtGui import QColor, QFont, QIcon
 from PyQt5.QtWidgets import (
     QAction,
@@ -26,6 +25,7 @@ from PyQt5.QtWidgets import (
     QMainWindow,
     QMenu,
     QMessageBox,
+    QProgressBar,
     QPushButton,
     QRadioButton,
     QScrollArea,
@@ -40,7 +40,6 @@ from PyQt5.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-from PyQt5.QtCore import QDate
 
 from .engine import ROOT_DIR, STARTER_PY_CODE, PatCoachEngine
 from .floating_hud import FloatingStudyHud
@@ -62,16 +61,249 @@ class _JudgeWorker(QThread):
         self.finishedJudge.emit(res)
 
 
+class WordTrainerDialog(QDialog):
+    """Step 1 Guided 1-by-1 Flashcard Trainer: zero clutter, click through 6 words + 1 sentence pattern."""
+
+    def __init__(self, engine: PatCoachEngine, words: List[Dict], sentence: Optional[Dict] = None, parent=None) -> None:
+        super().__init__(parent)
+        self.engine = engine
+        self.words = list(words)
+        self.sentence = sentence or {}
+        self.idx = 0
+        # Start on first unmastered word if any
+        for i, w in enumerate(self.words):
+            if not w.get("isMastered"):
+                self.idx = i
+                break
+
+        self.setWindowTitle("第 1 步 · 今日 PAT 核心英语逐词闯关")
+        self.setMinimumSize(580, 400)
+        self.setStyleSheet(
+            """
+            QDialog { background: #f8fafc; }
+            QFrame#FlashCard { background: #ffffff; border: 1px solid #dbe3ef; border-radius: 14px; }
+            QPushButton {
+                background: #ffffff; border: 1px solid #cbd5e1; border-radius: 8px;
+                padding: 9px 18px; font-weight: 600; font-size: 13.5px; color: #1e293b;
+            }
+            QPushButton:hover { background: #f1f5f9; }
+            QPushButton#OkBtn { background: #2563eb; border-color: #2563eb; color: #ffffff; }
+            QPushButton#OkBtn:hover { background: #1d4ed8; }
+            """
+        )
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(24, 20, 24, 20)
+        root.setSpacing(14)
+
+        top = QHBoxLayout()
+        self.step_lbl = QLabel("")
+        self.step_lbl.setStyleSheet("font-size: 13px; font-weight: 700; color: #2563eb;")
+        top.addWidget(self.step_lbl)
+        top.addStretch(1)
+        self.prog_bar = QProgressBar()
+        self.prog_bar.setFixedSize(160, 8)
+        self.prog_bar.setTextVisible(False)
+        self.prog_bar.setStyleSheet(
+            "QProgressBar { background: #e2e8f0; border-radius: 4px; border: none; }"
+            "QProgressBar::chunk { background: #2563eb; border-radius: 4px; }"
+        )
+        top.addWidget(self.prog_bar)
+        root.addLayout(top)
+
+        card = QFrame()
+        card.setObjectName("FlashCard")
+        cl = QVBoxLayout(card)
+        cl.setContentsMargins(26, 24, 26, 24)
+        cl.setSpacing(12)
+
+        self.tag_lbl = QLabel("")
+        self.tag_lbl.setStyleSheet("font-size: 12px; color: #64748b; font-weight: 600;")
+        cl.addWidget(self.tag_lbl)
+
+        self.word_lbl = QLabel("")
+        self.word_lbl.setWordWrap(True)
+        self.word_lbl.setStyleSheet("font-size: 26px; font-weight: 800; color: #0f172a; font-family: Consolas, 'Microsoft YaHei UI';")
+        cl.addWidget(self.word_lbl)
+
+        self.meaning_lbl = QLabel("")
+        self.meaning_lbl.setWordWrap(True)
+        self.meaning_lbl.setStyleSheet("font-size: 16px; font-weight: 700; color: #1d4ed8; margin-top: 4px;")
+        cl.addWidget(self.meaning_lbl)
+
+        self.tip_lbl = QLabel("")
+        self.tip_lbl.setWordWrap(True)
+        self.tip_lbl.setStyleSheet(
+            "font-size: 13.5px; color: #334155; background: #f1f5f9; border-radius: 8px; padding: 12px;"
+        )
+        cl.addWidget(self.tip_lbl)
+        cl.addStretch(1)
+        root.addWidget(card, 1)
+
+        btns = QHBoxLayout()
+        self.prev_btn = QPushButton("← 上一个")
+        self.prev_btn.clicked.connect(self._go_prev)
+        self.skip_btn = QPushButton("还不熟，稍后再看")
+        self.skip_btn.clicked.connect(self._skip_next)
+        self.know_btn = QPushButton("✅ 记住了，下一个 →")
+        self.know_btn.setObjectName("OkBtn")
+        self.know_btn.clicked.connect(self._mark_and_next)
+        btns.addWidget(self.prev_btn)
+        btns.addStretch(1)
+        btns.addWidget(self.skip_btn)
+        btns.addWidget(self.know_btn)
+        root.addLayout(btns)
+
+        self._render_slide()
+
+    def _total_slides(self) -> int:
+        return len(self.words) + (1 if self.sentence else 0)
+
+    def _render_slide(self) -> None:
+        tot = max(1, self._total_slides())
+        self.prog_bar.setRange(0, tot)
+        self.prog_bar.setValue(self.idx + 1)
+        self.prev_btn.setEnabled(self.idx > 0)
+
+        if self.idx < len(self.words):
+            w = self.words[self.idx]
+            is_m = w["word"] in set(self.engine.user_state.get("masteredWords", []))
+            self.step_lbl.setText(f"今日核心高频词 ({self.idx + 1} / {len(self.words)})")
+            self.tag_lbl.setText(f"所属考点：{w.get('moduleName', 'PAT 核心术语')} · 真题出现 {w.get('corpusCount', 0)} 次")
+            self.word_lbl.setText(w["word"])
+            self.meaning_lbl.setText(w["meaningZh"])
+            exs = ", ".join(w.get("exampleProblems", [])[:4])
+            self.tip_lbl.setText(f"💡 考场审题映射：{w['examTip']}\n📌 常见真题号：{exs or '高频通用'}")
+            self.skip_btn.setVisible(True)
+            self.know_btn.setText("✅ 已掌握，下一个 →" if is_m else "✅ 记住了，标记掌握 →")
+        else:
+            s = self.sentence
+            self.step_lbl.setText("最后 1 张：今日考场必背防丢分句式")
+            self.tag_lbl.setText(f"危险等级：{s.get('trapLevel', '极高危')} · 典型真题：{s.get('exampleId', '')}")
+            self.word_lbl.setText(s.get("pattern", ""))
+            self.meaning_lbl.setText(s.get("translation", ""))
+            self.tip_lbl.setText(f"🐍 Python 3 代码怎么写：\n{s.get('codingMapping', '')}")
+            self.skip_btn.setVisible(False)
+            self.know_btn.setText("🎉 完成今日英语闯关！")
+
+    def _go_prev(self) -> None:
+        if self.idx > 0:
+            self.idx -= 1
+            self._render_slide()
+
+    def _skip_next(self) -> None:
+        if self.idx + 1 < self._total_slides():
+            self.idx += 1
+            self._render_slide()
+        else:
+            self.accept()
+
+    def _mark_and_next(self) -> None:
+        if self.idx < len(self.words):
+            w = self.words[self.idx]["word"]
+            if w not in set(self.engine.user_state.get("masteredWords", [])):
+                self.engine.toggle_word_mastered(w)
+            if self.idx + 1 < self._total_slides():
+                self.idx += 1
+                self._render_slide()
+            else:
+                self.accept()
+        else:
+            self.accept()
+
+
+class TemplateGuideDialog(QDialog):
+    """Step 2 Guided Python 3 Template Walkthrough Dialog."""
+
+    def __init__(self, engine: PatCoachEngine, tpl: Dict, parent=None) -> None:
+        super().__init__(parent)
+        self.engine = engine
+        self.tpl = tpl
+        self.setWindowTitle(f"第 2 步 · 今日 Python 3 保命模板：{tpl['title']}")
+        self.setMinimumSize(700, 520)
+        self.setStyleSheet(
+            """
+            QDialog { background: #f8fafc; }
+            QPushButton {
+                background: #ffffff; border: 1px solid #cbd5e1; border-radius: 8px;
+                padding: 9px 18px; font-weight: 600; font-size: 13.5px; color: #1e293b;
+            }
+            QPushButton:hover { background: #f1f5f9; }
+            QPushButton#OkBtn { background: #2563eb; border-color: #2563eb; color: #ffffff; }
+            QPushButton#OkBtn:hover { background: #1d4ed8; }
+            """
+        )
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(22, 18, 22, 18)
+        root.setSpacing(12)
+
+        title = QLabel(tpl["title"])
+        title.setWordWrap(True)
+        title.setStyleSheet("font-size: 18px; font-weight: 800; color: #0f172a;")
+        root.addWidget(title)
+
+        when = QLabel(f"🎯 什么时候用它：{tpl['whenToUse']}")
+        when.setWordWrap(True)
+        when.setStyleSheet("font-size: 13.5px; color: #334155;")
+        root.addWidget(when)
+
+        pits = "\n".join(f"• {p}" for p in tpl.get("pitfalls", []))
+        pit_lbl = QLabel(f"⚠️ 考场防坑要点（必看）：\n{pits}")
+        pit_lbl.setWordWrap(True)
+        pit_lbl.setStyleSheet(
+            "background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; padding: 10px 12px; color: #92400e; font-size: 13px;"
+        )
+        root.addWidget(pit_lbl)
+
+        code_box = QTextBrowser()
+        code_box.setStyleSheet("background: #0f172a; border-radius: 10px; padding: 8px;")
+        code_box.setHtml(
+            f"<pre style='color:#e2e8f0;font-family:Consolas,monospace;font-size:13px;margin:0;'>{html.escape(tpl['code'])}</pre>"
+        )
+        root.addWidget(code_box, 1)
+
+        btns = QHBoxLayout()
+        copy_btn = QPushButton("📋 复制模板代码")
+        copy_btn.clicked.connect(lambda: QApplication.clipboard().setText(tpl["code"]))
+        btns.addWidget(copy_btn)
+        btns.addStretch(1)
+        close_btn = QPushButton("先关掉")
+        close_btn.clicked.connect(self.reject)
+        done_btn = QPushButton("✅ 我看懂了，完成第 2 步 →")
+        done_btn.setObjectName("OkBtn")
+        done_btn.clicked.connect(self._confirm_done)
+        btns.addWidget(close_btn)
+        btns.addWidget(done_btn)
+        root.addLayout(btns)
+
+    def _confirm_done(self) -> None:
+        self.engine.confirm_today_template(True)
+        self.accept()
+
+
 class CheckinDialog(QDialog):
-    """Daily study check-in modal that updates solved problems and dynamically rebuilds the schedule."""
+    """End-of-day wrap-up modal that logs today's progress and unlocks the next mission batch."""
 
     def __init__(self, engine: PatCoachEngine, parent=None) -> None:
         super().__init__(parent)
         self.engine = engine
-        self.setWindowTitle("今日刷题打卡 · 实时重算剩余冲刺课表")
+        mission = engine.get_today_mission()
+        self.setWindowTitle(f"完成第 {mission['batchIndex']} 关打卡 · 解锁下一关任务")
         self.setMinimumWidth(460)
 
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(22, 18, 22, 18)
+        layout.setSpacing(12)
+
+        summary = QLabel(
+            f"<b>本关完成情况：</b>英语高频词 {mission['wordsDone']}/{mission['wordsTotal']} · "
+            f"真题通过 {mission['problemsDone']}/{mission['problemsTotal']} 题<br/>"
+            "<span style='color:#64748b;font-size:12.5px;'>提交打卡后，系统将记录今日学习时长，并自动为你排好下一关的 3 步任务。</span>"
+        )
+        summary.setWordWrap(True)
+        layout.addWidget(summary)
+
         form = QFormLayout()
         form.setSpacing(10)
 
@@ -81,266 +313,211 @@ class CheckinDialog(QDialog):
         self.hours_spin.setValue(float(engine.user_state.get("dailyHours", 8.0)))
         self.hours_spin.setSuffix(" 小时")
 
-        self.solved_edit = QLineEdit()
-        self.solved_edit.setPlaceholderText("空格或逗号分隔题号，例如：1001 1032 1020")
-
-        self.blocker_cb = QComboBox()
-        self.blocker_items = [
-            ("english_slow", "英语审题慢 / 易漏破平局条件（优先强化）"),
-            ("python_tle", "静态链表废节点与 Python 卡常防超时"),
-            ("tree_recursion", "二叉树 / BST / AVL 建树与递归遍历"),
-            ("graph_dijkstra", "图论多标尺最短路与图性质判定"),
-            ("none", "全模块均衡推进"),
-        ]
-        cur_b = engine.user_state.get("activeBlocker", "english_slow")
-        for idx, (k, label) in enumerate(self.blocker_items):
-            self.blocker_cb.addItem(label, k)
-            if k == cur_b:
-                self.blocker_cb.setCurrentIndex(idx)
-
-        self.mock_spin = QSpinBox()
-        self.mock_spin.setRange(-1, 100)
-        self.mock_spin.setValue(-1)
-        self.mock_spin.setSpecialValueText("今日未做套卷模考（不填）")
-
         self.note_edit = QLineEdit()
-        self.note_edit.setPlaceholderText("记录今日突破或卡点（如：已盲敲静态链表模板）")
+        self.note_edit.setPlaceholderText("选填：记一句今日收获或卡点（如：静态链表废节点已彻底搞懂）")
 
-        form.addRow("今日实际投入时长：", self.hours_spin)
-        form.addRow("今日新 AC 真题号：", self.solved_edit)
-        form.addRow("明日优先攻坚短板：", self.blocker_cb)
-        form.addRow("套卷模考分 (0-100)：", self.mock_spin)
-        form.addRow("复盘备注：", self.note_edit)
+        form.addRow("今日学习时长：", self.hours_spin)
+        form.addRow("一句话小结：", self.note_edit)
         layout.addLayout(form)
 
         btns = QHBoxLayout()
         btns.addStretch(1)
-        cancel_btn = QPushButton("取消")
+        cancel_btn = QPushButton("再做会儿题")
         cancel_btn.clicked.connect(self.reject)
-        ok_btn = QPushButton("保存打卡并重排课表")
-        ok_btn.setObjectName("PrimaryBtn")
-        ok_btn.clicked.connect(self.accept)
+        ok_btn = QPushButton("🎉 确认打卡，开启下一关 →")
+        ok_btn.setStyleSheet(
+            "background:#16a34a; color:#ffffff; font-weight:700; padding:8px 18px; border-radius:8px; border:none;"
+        )
+        ok_btn.clicked.connect(self._on_submit)
         btns.addWidget(cancel_btn)
         btns.addWidget(ok_btn)
         layout.addLayout(btns)
 
-    def payload(self) -> Dict:
-        raw_ids = self.solved_edit.text().replace("，", " ").replace(",", " ").split()
-        ms = None if self.mock_spin.value() < 0 else self.mock_spin.value()
-        return {
-            "hours": self.hours_spin.value(),
-            "solved_ids": [x.strip() for x in raw_ids if x.strip()],
-            "blocker": self.blocker_cb.currentData(),
-            "mock_score": ms,
-            "note": self.note_edit.text(),
-        }
+    def _on_submit(self) -> None:
+        self.engine.complete_mission_and_advance(
+            hours=self.hours_spin.value(),
+            note=self.note_edit.text(),
+        )
+        self.accept()
 
 
 class PatCoachMainWindow(QMainWindow):
-    """Standalone PyQt5 Desktop Application for PAT Advanced Level (Python 3) Sprint."""
+    """Calm, step-by-step guided PyQt5 Desktop Application for PAT Advanced (Python 3)."""
 
     def __init__(self, engine: PatCoachEngine) -> None:
         super().__init__()
         self.engine = engine
-        self.selected_pid = "1001"
-        self._worker: Optional[_JudgeWorker] = None
+        self.plan = self.engine.build_adaptive_plan()
+        self.selected_pid = self.engine.get_today_mission()["nextProblemId"]
+        self.library_drawer_open = False
+        self.judge_worker: Optional[_JudgeWorker] = None
+        self.hud: Optional[FloatingStudyHud] = None
+        self.tray: Optional[QSystemTrayIcon] = None
 
-        icon_path = ROOT_DIR / "assets" / "app.ico"
-        if icon_path.exists():
-            self.setWindowIcon(QIcon(str(icon_path)))
+        self.setWindowTitle("PAT 甲级冲刺教练 · Python 3 独立桌面版")
+        self.resize(1360, 860)
+        self.setMinimumSize(1080, 700)
 
-        self.setWindowTitle("PAT 甲级 2026 冬考冲刺教练 · Python 3 独立桌面版 (1001–1179 全量题库)")
-        self.resize(1420, 880)
-        self.setMinimumSize(1120, 720)
+        ico_path = ROOT_DIR / "assets" / "app.ico"
+        if ico_path.exists():
+            self.setWindowIcon(QIcon(str(ico_path)))
 
-        self.hud = FloatingStudyHud(self.engine, on_word_toggled=self._on_external_state_updated)
-
-        self._apply_stylesheet()
-        self._build_layout()
+        self._apply_global_stylesheet()
+        self._build_ui()
         self._setup_tray()
-        self.refresh_all()
+        self.refresh_all_views()
 
-    def _apply_stylesheet(self) -> None:
+    def _apply_global_stylesheet(self) -> None:
         self.setStyleSheet(
             """
-            QMainWindow, QWidget#MainBg {
-                background-color: #f1f5f9;
+            QMainWindow, QWidget {
+                background-color: #f8fafc;
                 color: #0f172a;
-                font-family: 'Microsoft YaHei UI', 'PingFang SC', sans-serif;
-                font-size: 13px;
+                font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
+                font-size: 13.5px;
             }
             QFrame#Sidebar {
                 background-color: #0f172a;
-                color: #f8fafc;
                 border-right: 1px solid #1e293b;
             }
-            QLabel#BrandTitle {
-                color: #f8fafc;
-                font-size: 16px;
-                font-weight: 800;
-            }
-            QLabel#BrandSub {
-                color: #94a3b8;
-                font-size: 12px;
-            }
-            QFrame#SideKpi {
-                background-color: #1e293b;
-                border: 1px solid #334155;
-                border-radius: 9px;
-            }
             QPushButton.NavBtn {
-                text-align: left;
-                padding: 10px 13px;
-                border-radius: 8px;
-                border: none;
-                background-color: transparent;
+                background: transparent;
                 color: #cbd5e1;
-                font-size: 13.5px;
+                border: none;
+                border-radius: 9px;
+                text-align: left;
+                padding: 11px 14px;
+                font-size: 14px;
                 font-weight: 600;
             }
             QPushButton.NavBtn:hover {
-                background-color: #1e293b;
+                background: #1e293b;
                 color: #ffffff;
             }
             QPushButton.NavBtn[active="true"] {
-                background-color: #2563eb;
+                background: #2563eb;
                 color: #ffffff;
             }
             QFrame.Card {
-                background-color: #ffffff;
-                border: 1px solid #cbd5e1;
-                border-radius: 10px;
+                background: #ffffff;
+                border: 1px solid #e2e8f0;
+                border-radius: 12px;
             }
-            QFrame.AccentCard {
-                background-color: #eff6ff;
-                border: 1px solid #93c5fd;
-                border-radius: 10px;
+            QFrame.StepCardActive {
+                background: #ffffff;
+                border: 2px solid #2563eb;
+                border-radius: 14px;
+            }
+            QFrame.StepCardDone {
+                background: #f0fdf4;
+                border: 1px solid #86efac;
+                border-radius: 14px;
+            }
+            QFrame.StepCardIdle {
+                background: #ffffff;
+                border: 1px solid #e2e8f0;
+                border-radius: 14px;
             }
             QPushButton {
-                background-color: #ffffff;
-                color: #0f172a;
+                background: #ffffff;
                 border: 1px solid #cbd5e1;
-                border-radius: 7px;
-                padding: 6px 12px;
+                border-radius: 8px;
+                padding: 7px 14px;
                 font-weight: 600;
+                color: #1e293b;
             }
             QPushButton:hover {
-                background-color: #f8fafc;
+                background: #f1f5f9;
                 border-color: #94a3b8;
             }
             QPushButton#PrimaryBtn {
-                background-color: #2563eb;
+                background: #2563eb;
+                border: 1px solid #2563eb;
                 color: #ffffff;
-                border-color: #1d4ed8;
+                padding: 8px 18px;
+                font-size: 13.5px;
             }
             QPushButton#PrimaryBtn:hover {
-                background-color: #1d4ed8;
+                background: #1d4ed8;
             }
             QPushButton#SuccessBtn {
-                background-color: #16a34a;
+                background: #16a34a;
+                border: 1px solid #16a34a;
                 color: #ffffff;
-                border-color: #15803d;
+                padding: 8px 18px;
             }
-            QPushButton#HudBtn {
-                background-color: #1e293b;
-                color: #38bdf8;
-                border: 1px solid #334155;
-            }
-            QPushButton#HudBtn:hover {
-                background-color: #334155;
+            QPushButton#SuccessBtn:hover {
+                background: #15803d;
             }
             QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QDateEdit {
-                background-color: #ffffff;
+                background: #ffffff;
                 border: 1px solid #cbd5e1;
                 border-radius: 7px;
-                padding: 5px 9px;
-                color: #0f172a;
+                padding: 6px 10px;
             }
-            QTableWidget {
-                background-color: #ffffff;
-                border: 1px solid #cbd5e1;
-                border-radius: 8px;
-                gridline-color: #e2e8f0;
-                selection-background-color: #dbeafe;
-                selection-color: #0f172a;
+            QTabWidget::pane {
+                border: 1px solid #e2e8f0;
+                border-radius: 10px;
+                background: #ffffff;
+                top: -1px;
             }
-            QHeaderView::section {
-                background-color: #f8fafc;
-                color: #334155;
-                font-weight: 700;
-                border: none;
-                border-bottom: 1px solid #cbd5e1;
-                padding: 7px 8px;
+            QTabBar::tab {
+                background: #f1f5f9;
+                border: 1px solid #e2e8f0;
+                padding: 8px 16px;
+                margin-right: 4px;
+                border-top-left-radius: 8px;
+                border-top-right-radius: 8px;
+                color: #475569;
+                font-weight: 600;
             }
-            QListWidget {
-                background-color: #ffffff;
-                border: 1px solid #cbd5e1;
-                border-radius: 8px;
-            }
-            QListWidget::item {
-                padding: 8px 10px;
-                border-bottom: 1px solid #f1f5f9;
-            }
-            QListWidget::item:selected {
-                background-color: #dbeafe;
-                color: #1e3a8a;
-                font-weight: 700;
+            QTabBar::tab:selected {
+                background: #ffffff;
+                color: #2563eb;
+                border-bottom-color: #ffffff;
             }
             """
         )
 
-    def _build_layout(self) -> None:
+    def _build_ui(self) -> None:
         central = QWidget()
-        central.setObjectName("MainBg")
         self.setCentralWidget(central)
+        root = QHBoxLayout(central)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
 
-        hbox = QHBoxLayout(central)
-        hbox.setContentsMargins(0, 0, 0, 0)
-        hbox.setSpacing(0)
-
-        # ---- Left Sidebar ----
+        # ---- Calm Left Sidebar (4 clear destinations) ----
         sidebar = QFrame()
         sidebar.setObjectName("Sidebar")
-        sidebar.setFixedWidth(242)
+        sidebar.setFixedWidth(220)
         sb = QVBoxLayout(sidebar)
-        sb.setContentsMargins(14, 18, 14, 16)
+        sb.setContentsMargins(16, 20, 16, 18)
         sb.setSpacing(8)
 
-        title = QLabel("PAT 甲级冲刺教练")
-        title.setObjectName("BrandTitle")
-        sub = QLabel("Python 3 独立桌面版 · 全 179 题")
-        sub.setObjectName("BrandSub")
-        sb.addWidget(title)
+        brand = QLabel("PAT 甲级冲刺教练")
+        brand.setStyleSheet("background:transparent; color:#ffffff; font-size:17px; font-weight:800;")
+        sub = QLabel("Python 3 专版 · 跟着步骤走")
+        sub.setStyleSheet("background:transparent; color:#94a3b8; font-size:12px; margin-bottom:6px;")
+        sb.addWidget(brand)
         sb.addWidget(sub)
-        sb.addSpacing(6)
 
-        kpi_box = QFrame()
-        kpi_box.setObjectName("SideKpi")
-        kl = QVBoxLayout(kpi_box)
-        kl.setContentsMargins(11, 10, 11, 10)
-        kl.setSpacing(4)
-        self.sb_countdown = QLabel("")
-        self.sb_countdown.setStyleSheet("color: #38bdf8; font-weight: 800; font-size: 14px;")
-        self.sb_score = QLabel("")
-        self.sb_score.setStyleSheet("color: #4ade80; font-weight: 700; font-size: 12.5px;")
-        self.sb_progress = QLabel("")
-        self.sb_progress.setStyleSheet("color: #cbd5e1; font-size: 12px;")
-        kl.addWidget(self.sb_countdown)
-        kl.addWidget(self.sb_score)
-        kl.addWidget(self.sb_progress)
-        sb.addWidget(kpi_box)
-        sb.addSpacing(6)
+        self.sb_summary = QLabel("")
+        self.sb_summary.setWordWrap(True)
+        self.sb_summary.setStyleSheet(
+            "background:#1e293b; color:#e2e8f0; border-radius:10px; padding:11px 12px; font-size:12px;"
+        )
+        sb.addWidget(self.sb_summary)
+        sb.addSpacing(8)
 
         self.nav_btns: List[QPushButton] = []
-        nav_defs = [
-            "01 · 专属动态冲刺课表",
-            "02 · 179 真题与 Py3 沙箱",
-            "03 · PAT 英语急救舱",
-            "04 · 12大算法与Py3模板",
-            "05 · 双维度摸底测试",
+        nav_items = [
+            "🎯 今日闯关 (首页)",
+            "💻 做题沙箱",
+            "🔤 英语词卡",
+            "🗺️ 全程路线与设置",
         ]
-        for idx, text in enumerate(nav_defs):
-            btn = QPushButton(text)
+        for idx, title in enumerate(nav_items):
+            btn = QPushButton(title)
             btn.setProperty("class", "NavBtn")
             btn.setCursor(Qt.PointingHandCursor)
             btn.clicked.connect(lambda _, i=idx: self.switch_page(i))
@@ -349,68 +526,30 @@ class PatCoachMainWindow(QMainWindow):
 
         sb.addStretch(1)
 
-        hud_btn = QPushButton("📌 开启置顶伴学计时浮窗")
-        hud_btn.setObjectName("HudBtn")
+        hud_btn = QPushButton("📌 开启桌面计时浮窗")
         hud_btn.setCursor(Qt.PointingHandCursor)
+        hud_btn.setStyleSheet(
+            "background:#1e293b; color:#e2e8f0; border:1px solid #334155; padding:9px; border-radius:8px; font-size:12.5px;"
+        )
         hud_btn.clicked.connect(self.toggle_floating_hud)
         sb.addWidget(hud_btn)
 
-        checkin_btn = QPushButton("+ 今日刷题打卡 / 调计划")
-        checkin_btn.setObjectName("PrimaryBtn")
-        checkin_btn.setCursor(Qt.PointingHandCursor)
-        checkin_btn.clicked.connect(self.open_checkin_dialog)
-        sb.addWidget(checkin_btn)
+        root.addWidget(sidebar)
 
-        hbox.addWidget(sidebar)
-
-        # ---- Right Stacked Workspace ----
+        # ---- Main Content Stack ----
         self.stack = QStackedWidget()
-        self.page_plan = self._create_plan_page()
-        self.page_problems = self._create_problems_page()
-        self.page_english = self._create_english_page()
-        self.page_algo = self._create_algo_page()
-        self.page_diag = self._create_diag_page()
+        self.today_page = self._create_today_page()
+        self.sandbox_page = self._create_sandbox_page()
+        self.english_page = self._create_english_page()
+        self.roadmap_page = self._create_roadmap_page()
 
-        self.stack.addWidget(self.page_plan)
-        self.stack.addWidget(self.page_problems)
-        self.stack.addWidget(self.page_english)
-        self.stack.addWidget(self.page_algo)
-        self.stack.addWidget(self.page_diag)
-        hbox.addWidget(self.stack, 1)
+        self.stack.addWidget(self.today_page)
+        self.stack.addWidget(self.sandbox_page)
+        self.stack.addWidget(self.english_page)
+        self.stack.addWidget(self.roadmap_page)
+        root.addWidget(self.stack, 1)
 
         self.switch_page(0)
-
-    def _setup_tray(self) -> None:
-        if not QSystemTrayIcon.isSystemTrayAvailable():
-            self.tray = None
-            return
-        icon_path = ROOT_DIR / "assets" / "app.ico"
-        self.tray = QSystemTrayIcon(QIcon(str(icon_path)), self)
-        self.tray.setToolTip("PAT 甲级 2026 冬考冲刺教练 (Python 3)")
-        menu = QMenu()
-        act_open = QAction("打开主工作台", self)
-        act_open.triggered.connect(self._restore_from_tray)
-        act_hud = QAction("开启/关闭置顶伴学浮窗", self)
-        act_hud.triggered.connect(self.toggle_floating_hud)
-        act_ci = QAction("今日刷题打卡", self)
-        act_ci.triggered.connect(self.open_checkin_dialog)
-        act_quit = QAction("退出程序", self)
-        act_quit.triggered.connect(QApplication.instance().quit)
-        menu.addAction(act_open)
-        menu.addAction(act_hud)
-        menu.addAction(act_ci)
-        menu.addSeparator()
-        menu.addAction(act_quit)
-        self.tray.setContextMenu(menu)
-        self.tray.activated.connect(
-            lambda reason: self._restore_from_tray() if reason == QSystemTrayIcon.Trigger else None
-        )
-        self.tray.show()
-
-    def _restore_from_tray(self) -> None:
-        self.showNormal()
-        self.activateWindow()
-        self.raise_()
 
     def switch_page(self, idx: int) -> None:
         self.stack.setCurrentIndex(idx)
@@ -419,422 +558,430 @@ class PatCoachMainWindow(QMainWindow):
             b.style().unpolish(b)
             b.style().polish(b)
 
-    def jump_to_problem(self, pid: str) -> None:
-        if pid not in self.engine.problem_map:
-            return
+    def open_problem_focused(self, pid: str, collapse_library: bool = True) -> None:
         self.selected_pid = pid
+        if collapse_library:
+            self.library_drawer_open = False
+            self.library_panel.setVisible(False)
+            self.toggle_lib_btn.setText("📚 展开全部179题库")
         self.switch_page(1)
         self._load_problem_into_workspace(pid)
-        for i in range(self.prob_list.count()):
-            it = self.prob_list.item(i)
-            if it.data(Qt.UserRole) == pid:
-                self.prob_list.setCurrentRow(i)
-                break
 
-    def toggle_floating_hud(self) -> None:
-        if self.hud.isVisible():
-            self.hud.hide()
-        else:
-            self.hud.refresh_card()
-            screen = QApplication.primaryScreen().availableGeometry()
-            self.hud.move(screen.right() - self.hud.width() - 28, screen.top() + 48)
-            self.hud.show()
-            self.hud.raise_()
+    def refresh_all_views(self) -> None:
+        self.plan = self.engine.build_adaptive_plan()
+        p = self.plan
+        self.sb_summary.setText(
+            f"📅 距冬考 <b>{p['daysLeft']} 天</b> ({p['examDate'][5:]})<br/>"
+            f"📈 预计考分：<b>{p['currentPredictedScore']} → {p['examDayPredictedScore']} 分</b><br/>"
+            f"✅ 已过 <b>{p['acCount']}</b>/179 题 · 单词 <b>{p['masteredWordsCount']}</b>/{p['totalCoreWords']}"
+        )
+        self._render_today_page()
+        self._populate_problem_list()
+        self._load_problem_into_workspace(self.selected_pid)
+        self._render_english_page()
+        self._render_roadmap_page()
+        if self.hud and self.hud.isVisible():
+            self.hud._next_word()
 
-    def open_checkin_dialog(self) -> None:
-        dlg = CheckinDialog(self.engine, self)
-        if dlg.exec_() == QDialog.Accepted:
-            data = dlg.payload()
-            self.engine.submit_checkin(**data)
-            self.refresh_all()
-            QMessageBox.information(
-                self,
-                "打卡已保存",
-                "今日学习进度已写入本地磁盘！\n已自动从后续日程剔除已 AC 题目并实时更新考分预测。",
-            )
-
-    def _on_external_state_updated(self) -> None:
-        self.refresh_all()
-
-    # ================= Page 1: Dynamic Plan =================
-    def _create_plan_page(self) -> QWidget:
+    # =========================================================================
+    # PAGE 0: 🎯 今日闯关 (Zero-Clutter 3-Step Guided Home!)
+    # =========================================================================
+    def _create_today_page(self) -> QWidget:
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         scroll.setFrameShape(QFrame.NoFrame)
 
-        container = QWidget()
-        self.plan_vbox = QVBoxLayout(container)
-        self.plan_vbox.setContentsMargins(20, 18, 20, 24)
-        self.plan_vbox.setSpacing(14)
+        outer = QWidget()
+        outer_lay = QHBoxLayout(outer)
+        outer_lay.setContentsMargins(28, 24, 28, 28)
 
-        # KPI Row
-        kpi_grid = QGridLayout()
-        kpi_grid.setSpacing(12)
-        self.kpi_labels: List[tuple] = []
-        for col in range(4):
-            card = QFrame()
-            card.setProperty("class", "Card")
-            cl = QVBoxLayout(card)
-            cl.setContentsMargins(14, 12, 14, 12)
-            lbl_top = QLabel("")
-            lbl_top.setStyleSheet("color: #64748b; font-size: 12px; font-weight: 600;")
-            lbl_val = QLabel("")
-            lbl_val.setStyleSheet("color: #0f172a; font-size: 23px; font-weight: 800;")
-            lbl_sub = QLabel("")
-            lbl_sub.setWordWrap(True)
-            lbl_sub.setStyleSheet("color: #475569; font-size: 11.5px;")
-            cl.addWidget(lbl_top)
-            cl.addWidget(lbl_val)
-            cl.addWidget(lbl_sub)
-            kpi_grid.addWidget(card, 0, col)
-            self.kpi_labels.append((lbl_top, lbl_val, lbl_sub))
-        self.plan_vbox.addLayout(kpi_grid)
+        center = QWidget()
+        center.setMaximumWidth(1040)
+        self.today_vbox = QVBoxLayout(center)
+        self.today_vbox.setContentsMargins(0, 0, 0, 0)
+        self.today_vbox.setSpacing(16)
 
-        # Diagnostic summary banner
-        self.diag_banner = QFrame()
-        self.diag_banner.setProperty("class", "AccentCard")
-        dbl = QVBoxLayout(self.diag_banner)
-        dbl.setContentsMargins(14, 12, 14, 12)
-        self.diag_banner_lbl = QLabel("")
-        self.diag_banner_lbl.setWordWrap(True)
-        dbl.addWidget(self.diag_banner_lbl)
-        self.plan_vbox.addWidget(self.diag_banner)
-
-        # Interactive plan tuner bar (compact, zero horizontal overflow)
-        ctrl_card = QFrame()
-        ctrl_card.setProperty("class", "Card")
-        c_lay = QHBoxLayout(ctrl_card)
-        c_lay.setContentsMargins(14, 10, 14, 10)
-        c_lay.setSpacing(8)
-
-        c_lay.addWidget(QLabel("考试日:"))
-        self.cfg_date = QDateEdit()
-        self.cfg_date.setCalendarPopup(True)
-        self.cfg_date.setDisplayFormat("yyyy-MM-dd")
-        self.cfg_date.setFixedWidth(116)
-        c_lay.addWidget(self.cfg_date)
-
-        c_lay.addWidget(QLabel("每日:"))
-        self.cfg_hours = QDoubleSpinBox()
-        self.cfg_hours.setRange(1.0, 14.0)
-        self.cfg_hours.setSingleStep(0.5)
-        self.cfg_hours.setDecimals(1)
-        self.cfg_hours.setSuffix(" 小时")
-        self.cfg_hours.setFixedWidth(100)
-        c_lay.addWidget(self.cfg_hours)
-
-        c_lay.addWidget(QLabel("目标:"))
-        self.cfg_target = QComboBox()
-        self.cfg_target.addItem("85分 (华为/阿里线)", 85)
-        self.cfg_target.addItem("92+分 (微软/浙大线)", 92)
-        self.cfg_target.addItem("100分 (腾讯/Google)", 100)
-        self.cfg_target.setMaximumWidth(175)
-        c_lay.addWidget(self.cfg_target)
-
-        c_lay.addWidget(QLabel("优先短板:"))
-        self.cfg_blocker = QComboBox()
-        self.cfg_blocker.addItem("英语审题破冰 (20→85+)", "english_slow")
-        self.cfg_blocker.addItem("静态链表与Python卡常", "python_tle")
-        self.cfg_blocker.addItem("二叉树/BST/AVL建树", "tree_recursion")
-        self.cfg_blocker.addItem("图论多标尺最短路", "graph_dijkstra")
-        self.cfg_blocker.addItem("全模块均衡推进", "none")
-        self.cfg_blocker.setMaximumWidth(205)
-        c_lay.addWidget(self.cfg_blocker)
-        c_lay.addStretch(1)
-
-        save_cfg_btn = QPushButton("立即重算课表")
-        save_cfg_btn.setObjectName("PrimaryBtn")
-        save_cfg_btn.setFixedWidth(116)
-        save_cfg_btn.clicked.connect(self._save_plan_settings)
-        c_lay.addWidget(save_cfg_btn)
-        self.plan_vbox.addWidget(ctrl_card)
-
-        # Dynamic schedule container
-        self.schedule_container = QWidget()
-        self.schedule_vbox = QVBoxLayout(self.schedule_container)
-        self.schedule_vbox.setContentsMargins(0, 0, 0, 0)
-        self.schedule_vbox.setSpacing(10)
-        self.plan_vbox.addWidget(self.schedule_container)
-        self.plan_vbox.addStretch(1)
-
-        scroll.setWidget(container)
+        outer_lay.addStretch(1)
+        outer_lay.addWidget(center, 10)
+        outer_lay.addStretch(1)
+        scroll.setWidget(outer)
         return scroll
 
-    def _save_plan_settings(self) -> None:
-        self.engine.update_plan_settings(
-            exam_date=self.cfg_date.date().toString("yyyy-MM-dd"),
-            daily_hours=self.cfg_hours.value(),
-            target_score=int(self.cfg_target.currentData()),
-            active_blocker=self.cfg_blocker.currentData(),
-        )
-        self.refresh_all()
-
-    def _render_plan_page(self, plan: Dict) -> None:
-        us = self.engine.user_state
-        kpis = [
-            (
-                "距 2026 PAT 冬考倒计时",
-                f"{plan['daysLeft']} 天",
-                f"剩余总工时 {plan['remainingHours']} 小时（12-19 报名截止）",
-            ),
-            (
-                "当前裸考预估 → 冬考预期分",
-                f"{plan['currentPredictedScore']} → {plan['examDayPredictedScore']} 分",
-                f"达85分需~{plan['hoursNeededFor85']}h · 达90分需~{plan['hoursNeededFor90']}h",
-            ),
-            (
-                "PAT 英语审题等效掌握度",
-                f"{plan['englishEffectiveScore']} / 100",
-                f"核心高频词已掌握 {plan['masteredWordsCount']} / {plan['totalCoreWords']} 词",
-            ),
-            (
-                "Python 3 真题已攻克",
-                f"{plan['acCount']} / 179 题",
-                f"攻克中/待复盘 {plan['learningCount']} 题（精选70题覆盖全考点）",
-            ),
-        ]
-        for (lt, lv, ls), (t, v, s) in zip(self.kpi_labels, kpis):
-            lt.setText(t)
-            lv.setText(v)
-            ls.setText(s)
-
-        di = plan["diagnosticInsights"]
-        if di.get("hasDiagnostic"):
-            en_gaps = "、".join(di.get("englishGaps", [])) or "已全部清零"
-            al_gaps = "、".join(di.get("algoGaps", [])) or "已全部过关"
-            strengths = "、".join(di.get("strengths", []))
-            self.diag_banner_lbl.setText(
-                f"<b>🩺 你的摸底精准档案（PAT 英语 {di['englishScore']}/100 · 算法与 Python3 {di['algoScore']}/100）</b><br/>"
-                f"• <b>已具备优势</b>：{html.escape(strengths)}<br/>"
-                f"• <b>仅需补齐的 2 块算法拼图（Day 2~4 歼灭）</b>：<span style='color:#b45309;font-weight:700;'>{html.escape(al_gaps)}</span><br/>"
-                f"• <b>最高提分杠杆（英语审题突破）</b>：<span style='color:#1d4ed8;font-weight:700;'>{html.escape(en_gaps)}</span>"
-            )
-
-        qd = QDate.fromString(us.get("examDate", "2026-12-26"), "yyyy-MM-dd")
-        if qd.isValid():
-            self.cfg_date.setDate(qd)
-        self.cfg_hours.setValue(float(us.get("dailyHours", 8.0)))
-        for i in range(self.cfg_target.count()):
-            if self.cfg_target.itemData(i) == int(us.get("targetScore", 92)):
-                self.cfg_target.setCurrentIndex(i)
-        for i in range(self.cfg_blocker.count()):
-            if self.cfg_blocker.itemData(i) == us.get("activeBlocker", "english_slow"):
-                self.cfg_blocker.setCurrentIndex(i)
-
-        while self.schedule_vbox.count():
-            item = self.schedule_vbox.takeAt(0)
+    def _render_today_page(self) -> None:
+        while self.today_vbox.count():
+            item = self.today_vbox.takeAt(0)
             if item.widget():
                 item.widget().deleteLater()
 
-        ac_set = {
-            pid for pid, r in us.get("problemRecords", {}).items() if r.get("status") == "ac_python"
-        }
+        m = self.engine.get_today_mission()
+        p = self.plan
+        active = m["activeStep"]
 
-        for day in plan["schedule"]:
-            card = QFrame()
-            card.setProperty("class", "Card")
-            cl = QVBoxLayout(card)
-            cl.setContentsMargins(14, 12, 14, 12)
-            cl.setSpacing(8)
+        # 1. Calm Top Greeting & Today's Single Progress Bar
+        hero = QFrame()
+        hero.setProperty("class", "Card")
+        hl = QHBoxLayout(hero)
+        hl.setContentsMargins(24, 20, 24, 20)
+        hl.setSpacing(20)
 
-            head_lbl = QLabel(
-                f"<span style='font-size:14.5px;font-weight:800;'>Day {day['dayIndex']:02d} · {day['date']}</span> "
-                f"&nbsp;<span style='background:#dbeafe;color:#1d4ed8;padding:2px 8px;border-radius:6px;font-weight:700;'>{html.escape(day['phase'])}</span> "
-                f"&nbsp;<b>{html.escape(day['algoFocus'])}</b>"
+        h_left = QVBoxLayout()
+        badge = QLabel(
+            f"第 {m['batchIndex']} 关 · 距 {p['examDate']} 考试还有 {p['daysLeft']} 天 · 目标稳冲 {p['examDayPredictedScore']}+ 分"
+        )
+        badge.setStyleSheet("color:#2563eb; font-weight:700; font-size:12.5px; background:transparent;")
+        h_left.addWidget(badge)
+
+        greeting = QLabel("👋 打开不用慌，今天只需按顺序完成下面 3 步")
+        greeting.setStyleSheet("font-size:20px; font-weight:800; color:#0f172a; background:transparent; margin-top:2px;")
+        h_left.addWidget(greeting)
+
+        goal_lbl = QLabel(f"🎯 本关重点：{m['plainGoal']}")
+        goal_lbl.setWordWrap(True)
+        goal_lbl.setStyleSheet("color:#475569; font-size:13.5px; background:transparent; margin-top:4px;")
+        h_left.addWidget(goal_lbl)
+        hl.addLayout(h_left, 1)
+
+        h_right = QVBoxLayout()
+        h_right.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        prog_txt = QLabel(f"今日总进度：{m['stepsCompleted']} / 3 步已完成")
+        prog_txt.setAlignment(Qt.AlignRight)
+        prog_txt.setStyleSheet("font-weight:700; color:#0f172a; font-size:13px; background:transparent;")
+        bar = QProgressBar()
+        bar.setFixedSize(190, 12)
+        bar.setRange(0, 3)
+        bar.setValue(m["stepsCompleted"])
+        bar.setTextVisible(False)
+        bar.setStyleSheet(
+            "QProgressBar { background:#e2e8f0; border-radius:6px; border:none; }"
+            "QProgressBar::chunk { background:#16a34a; border-radius:6px; }"
+        )
+        h_right.addWidget(prog_txt)
+        h_right.addSpacing(6)
+        h_right.addWidget(bar)
+        hl.addLayout(h_right)
+        self.today_vbox.addWidget(hero)
+
+        # 2. STEP 1 CARD: 6 PAT Core English Words + 1 Sentence Pattern
+        s1 = QFrame()
+        s1.setProperty("class", "StepCardDone" if m["step1Done"] else ("StepCardActive" if active == 1 else "StepCardIdle"))
+        s1_lay = QHBoxLayout(s1)
+        s1_lay.setContentsMargins(22, 18, 22, 18)
+        s1_lay.setSpacing(18)
+
+        s1_badge = self._make_step_pill("✓ 第 1 步" if m["step1Done"] else "第 1 步", m["step1Done"], active == 1)
+        s1_lay.addWidget(s1_badge, 0, Qt.AlignTop)
+
+        s1_mid = QVBoxLayout()
+        s1_mid.setSpacing(6)
+        s1_title = QLabel(
+            f"先认熟今天做题会碰到的 {m['wordsTotal']} 个 PAT 英文高频词（已记熟 {m['wordsDone']}/{m['wordsTotal']}）"
+        )
+        s1_title.setStyleSheet("font-size:15.5px; font-weight:800; color:#0f172a; background:transparent;")
+        s1_mid.addWidget(s1_title)
+
+        word_chips = "  ·  ".join(
+            f"<span style='color:{'#15803d' if w['isMastered'] else '#1d4ed8'};font-weight:700;'>"
+            f"{'✓ ' if w['isMastered'] else ''}{html.escape(w['word'])}</span>"
+            for w in m["words"]
+        )
+        chips_lbl = QLabel(f"今日词单：{word_chips} &nbsp;<span style='color:#64748b;'>（约需 10~15 分钟，一页一词翻卡即过）</span>")
+        chips_lbl.setWordWrap(True)
+        chips_lbl.setStyleSheet("font-size:13px; background:transparent;")
+        s1_mid.addWidget(chips_lbl)
+        s1_lay.addLayout(s1_mid, 1)
+
+        s1_btn = QPushButton("复习这 6 个词" if m["step1Done"] else "▶ 开始第 1 步：背词闯关")
+        if active == 1:
+            s1_btn.setObjectName("PrimaryBtn")
+        s1_btn.setCursor(Qt.PointingHandCursor)
+        s1_btn.clicked.connect(lambda: self._open_today_word_trainer(m))
+        s1_lay.addWidget(s1_btn, 0, Qt.AlignVCenter)
+        self.today_vbox.addWidget(s1)
+
+        # 3. STEP 2 CARD: Today's Single Python 3 Core Template
+        tpl = m["template"]
+        s2 = QFrame()
+        s2.setProperty("class", "StepCardDone" if m["step2Done"] else ("StepCardActive" if active == 2 else "StepCardIdle"))
+        s2_lay = QHBoxLayout(s2)
+        s2_lay.setContentsMargins(22, 18, 22, 18)
+        s2_lay.setSpacing(18)
+
+        s2_badge = self._make_step_pill("✓ 第 2 步" if m["step2Done"] else "第 2 步", m["step2Done"], active == 2)
+        s2_lay.addWidget(s2_badge, 0, Qt.AlignTop)
+
+        s2_mid = QVBoxLayout()
+        s2_mid.setSpacing(5)
+        s2_title = QLabel(f"看一眼今日 Python 3 保命模板：{tpl['title']}")
+        s2_title.setWordWrap(True)
+        s2_title.setStyleSheet("font-size:15.5px; font-weight:800; color:#0f172a; background:transparent;")
+        s2_mid.addWidget(s2_title)
+        s2_sub = QLabel(f"💡 为什么看它：{tpl['whenToUse']}")
+        s2_sub.setWordWrap(True)
+        s2_sub.setStyleSheet("font-size:13px; color:#475569; background:transparent;")
+        s2_mid.addWidget(s2_sub)
+        s2_lay.addLayout(s2_mid, 1)
+
+        s2_btn = QPushButton("再看一眼模板" if m["step2Done"] else ("▶ 开始第 2 步：查看模板" if active == 2 else "查看今日模板"))
+        if active == 2:
+            s2_btn.setObjectName("PrimaryBtn")
+        s2_btn.setCursor(Qt.PointingHandCursor)
+        s2_btn.clicked.connect(lambda: self._open_today_template_guide(tpl))
+        s2_lay.addWidget(s2_btn, 0, Qt.AlignVCenter)
+        self.today_vbox.addWidget(s2)
+
+        # 4. STEP 3 CARD: Today's 4 Concrete Problems in Recommended Order
+        s3 = QFrame()
+        s3.setProperty("class", "StepCardDone" if m["step3Done"] else ("StepCardActive" if active == 3 else "StepCardIdle"))
+        s3_vbox = QVBoxLayout(s3)
+        s3_vbox.setContentsMargins(22, 18, 22, 18)
+        s3_vbox.setSpacing(12)
+
+        s3_head = QHBoxLayout()
+        s3_head.setSpacing(18)
+        s3_badge = self._make_step_pill("✓ 第 3 步" if m["step3Done"] else "第 3 步", m["step3Done"], active == 3)
+        s3_head.addWidget(s3_badge, 0, Qt.AlignTop)
+
+        s3_h_txt = QVBoxLayout()
+        s3_title = QLabel(
+            f"动手做完今天这 {m['problemsTotal']} 道真题（已通过 {m['problemsDone']} / {m['problemsTotal']} 题）"
+        )
+        s3_title.setStyleSheet("font-size:15.5px; font-weight:800; color:#0f172a; background:transparent;")
+        s3_sub = QLabel("已按从易到难排好顺序。点击右侧「去做题」直接进入写代码界面；单题想了 35 分钟还没头绪就直接看参考答案，千万别死磕！")
+        s3_sub.setWordWrap(True)
+        s3_sub.setStyleSheet("font-size:12.5px; color:#64748b; background:transparent;")
+        s3_h_txt.addWidget(s3_title)
+        s3_h_txt.addWidget(s3_sub)
+        s3_head.addLayout(s3_h_txt, 1)
+        s3_vbox.addLayout(s3_head)
+
+        first_unfinished_assigned = False
+        for prob in m["problems"]:
+            row = QFrame()
+            row.setStyleSheet(
+                "background:#f0fdf4; border:1px solid #bbf7d0; border-radius:10px;"
+                if prob["isDone"]
+                else "background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px;"
             )
-            head_lbl.setWordWrap(True)
-            cl.addWidget(head_lbl)
+            rl = QHBoxLayout(row)
+            rl.setContentsMargins(14, 11, 14, 11)
+            rl.setSpacing(12)
 
-            pills_row = QHBoxLayout()
-            pills_row.setSpacing(6)
-            pills_lbl = QLabel("当日实战真题：")
-            pills_lbl.setStyleSheet("color: #64748b; font-size: 12px; font-weight: 600;")
-            pills_row.addWidget(pills_lbl)
-            for pid in day["problemIds"]:
-                p = self.engine.problem_map.get(pid, {})
-                done = pid in ac_set
-                p_btn = QPushButton(f"{'✓ ' if done else '▶ '}{pid} {p.get('title', '')[:18]} ({p.get('score', 25)}分)")
-                if done:
-                    p_btn.setObjectName("SuccessBtn")
-                p_btn.setToolTip(f"点击直接打开 {pid} {p.get('title', '')} 进行 Python3 实测")
-                p_btn.clicked.connect(lambda _, x=pid: self.jump_to_problem(x))
-                pills_row.addWidget(p_btn)
-            pills_row.addStretch(1)
-            cl.addLayout(pills_row)
+            num_lbl = QLabel("✅" if prob["isDone"] else f"第 {prob['orderNo']} 题")
+            num_lbl.setFixedWidth(54)
+            num_lbl.setAlignment(Qt.AlignCenter)
+            num_lbl.setStyleSheet(
+                "background:#dcfce7; color:#15803d; font-weight:800; border-radius:6px; padding:4px; font-size:12px;"
+                if prob["isDone"]
+                else "background:#e2e8f0; color:#334155; font-weight:700; border-radius:6px; padding:4px; font-size:12px;"
+            )
+            rl.addWidget(num_lbl)
 
-            if day.get("milestone"):
-                ms_lbl = QLabel(day["milestone"])
-                ms_lbl.setStyleSheet(
-                    "background-color: #fef3c7; color: #b45309; padding: 5px 10px; border-radius: 6px; font-weight: 700;"
-                )
-                cl.addWidget(ms_lbl)
+            info = QVBoxLayout()
+            info.setSpacing(2)
+            t_line = QLabel(
+                f"<b>{prob['id']} · {html.escape(prob['title'])}</b> &nbsp;"
+                f"<span style='color:#2563eb;font-weight:700;'>{prob['score']}分</span> · "
+                f"<span style='color:#64748b;font-size:12px;'>建议 {prob['estMinutes']} 分钟 · {html.escape(prob['category'])}</span>"
+            )
+            t_line.setStyleSheet("background:transparent; border:none;")
+            d_line = QLabel(prob["summaryZh"])
+            d_line.setWordWrap(True)
+            d_line.setStyleSheet("color:#475569; font-size:12.5px; background:transparent; border:none;")
+            info.addWidget(t_line)
+            info.addWidget(d_line)
+            rl.addLayout(info, 1)
 
-            grid = QGridLayout()
-            grid.setSpacing(8)
-            for bi, blk in enumerate(day.get("blocks", [])):
-                b_frame = QFrame()
-                b_frame.setStyleSheet(
-                    "background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 7px;"
-                )
-                bl = QVBoxLayout(b_frame)
-                bl.setContentsMargins(10, 7, 10, 7)
-                bl.setSpacing(3)
-                t_lbl = QLabel(f"<b style='color:#1d4ed8;'>{html.escape(blk['slot'])} · {html.escape(blk['title'])}</b>")
-                d_lbl = QLabel(blk["detail"])
-                d_lbl.setWordWrap(True)
-                d_lbl.setStyleSheet("color: #334155; font-size: 12px;")
-                bl.addWidget(t_lbl)
-                bl.addWidget(d_lbl)
-                grid.addWidget(b_frame, bi // 2, bi % 2)
-            cl.addLayout(grid)
+            is_next_focus = (not prob["isDone"]) and (not first_unfinished_assigned)
+            if is_next_focus:
+                first_unfinished_assigned = True
 
-            self.schedule_vbox.addWidget(card)
+            p_btn = QPushButton(
+                "已通过 · 回看"
+                if prob["isDone"]
+                else (f"▶ 开始做第 {prob['orderNo']} 题" if is_next_focus and active == 3 else "去做这题 →")
+            )
+            if is_next_focus and active == 3:
+                p_btn.setObjectName("PrimaryBtn")
+            p_btn.setCursor(Qt.PointingHandCursor)
+            pid = prob["id"]
+            p_btn.clicked.connect(lambda _, x=pid: self.open_problem_focused(x, collapse_library=True))
+            rl.addWidget(p_btn)
+            s3_vbox.addWidget(row)
 
-    # ================= Page 2: 179 Problems + Python 3 Sandbox =================
-    def _create_problems_page(self) -> QWidget:
+        self.today_vbox.addWidget(s3)
+
+        # 5. Calm End-of-Day Check-in Bar
+        foot = QFrame()
+        foot.setProperty("class", "Card")
+        fl = QHBoxLayout(foot)
+        fl.setContentsMargins(22, 16, 22, 16)
+        if m["stepsCompleted"] == 3:
+            f_msg = QLabel("🎉 <b>本关 3 步任务已全部拿下！</b>点击右侧按钮记录打卡，自动解锁下一关新题。")
+        else:
+            f_msg = QLabel("🌙 今天学完准备休息时，点击右侧打卡即可保存进度并顺延重排后续计划。")
+        f_msg.setWordWrap(True)
+        fl.addWidget(f_msg, 1)
+
+        ci_btn = QPushButton("🎉 完成本关打卡，开启下一关 →" if m["stepsCompleted"] == 3 else "结束今日学习并打卡")
+        if m["stepsCompleted"] == 3:
+            ci_btn.setObjectName("SuccessBtn")
+        ci_btn.setCursor(Qt.PointingHandCursor)
+        ci_btn.clicked.connect(self.open_checkin_dialog)
+        fl.addWidget(ci_btn)
+        self.today_vbox.addWidget(foot)
+        self.today_vbox.addStretch(1)
+
+    def _make_step_pill(self, text: str, is_done: bool, is_active: bool) -> QLabel:
+        lbl = QLabel(text)
+        lbl.setFixedSize(76, 30)
+        lbl.setAlignment(Qt.AlignCenter)
+        if is_done:
+            lbl.setStyleSheet("background:#16a34a; color:#ffffff; font-weight:800; border-radius:8px; font-size:12.5px;")
+        elif is_active:
+            lbl.setStyleSheet("background:#2563eb; color:#ffffff; font-weight:800; border-radius:8px; font-size:12.5px;")
+        else:
+            lbl.setStyleSheet("background:#e2e8f0; color:#475569; font-weight:700; border-radius:8px; font-size:12.5px;")
+        return lbl
+
+    def _open_today_word_trainer(self, mission: Dict) -> None:
+        dlg = WordTrainerDialog(self.engine, mission["words"], mission["sentence"], self)
+        dlg.exec_()
+        self.refresh_all_views()
+
+    def _open_today_template_guide(self, tpl: Dict) -> None:
+        dlg = TemplateGuideDialog(self.engine, tpl, self)
+        dlg.exec_()
+        self.refresh_all_views()
+
+    # =========================================================================
+    # PAGE 1: 💻 做题沙箱 (Focused Mode by Default + Collapsible 179 Library)
+    # =========================================================================
+    def _create_sandbox_page(self) -> QWidget:
         page = QWidget()
         vbox = QVBoxLayout(page)
         vbox.setContentsMargins(16, 14, 16, 14)
         vbox.setSpacing(10)
 
-        # Filter bar
-        f_row = QHBoxLayout()
-        self.f_search = QLineEdit()
-        self.f_search.setPlaceholderText("搜索题号 (1001-1179)、英文标题或中文考点关键词...")
-        self.f_search.textChanged.connect(self._refresh_problem_list)
+        # Clean Single-Row Top Header
+        top_bar = QFrame()
+        top_bar.setProperty("class", "Card")
+        tb = QHBoxLayout(top_bar)
+        tb.setContentsMargins(14, 10, 14, 10)
+        tb.setSpacing(10)
+
+        back_btn = QPushButton("← 返回今日 3 步清单")
+        back_btn.setCursor(Qt.PointingHandCursor)
+        back_btn.clicked.connect(lambda: self.switch_page(0))
+        tb.addWidget(back_btn)
+
+        self.toggle_lib_btn = QPushButton("📚 展开全部179题库")
+        self.toggle_lib_btn.setCursor(Qt.PointingHandCursor)
+        self.toggle_lib_btn.clicked.connect(self._toggle_library_drawer)
+        tb.addWidget(self.toggle_lib_btn)
+
+        self.prob_title_lbl = QLabel("1001. A+B Format")
+        self.prob_title_lbl.setStyleSheet("font-size:16px; font-weight:800; margin-left:6px;")
+        tb.addWidget(self.prob_title_lbl)
+
+        self.prob_meta_lbl = QLabel("")
+        tb.addWidget(self.prob_meta_lbl)
+        tb.addStretch(1)
+
+        tb.addWidget(QLabel("本题状态:"))
+        self.prob_status_cb = QComboBox()
+        self.prob_status_cb.addItem("未开始", "todo")
+        self.prob_status_cb.addItem("正在做", "learning")
+        self.prob_status_cb.addItem("✅ 已通过 (AC)", "ac_python")
+        self.prob_status_cb.addItem("⚠️ 待复盘", "review_tle")
+        self.prob_status_cb.currentIndexChanged.connect(self._on_prob_status_changed)
+        tb.addWidget(self.prob_status_cb)
+        vbox.addWidget(top_bar)
+
+        # Main Splitter: [Optional Collapsible 179-Problem Drawer] | [Problem Reading] | [Python 3 Editor]
+        main_split = QSplitter(Qt.Horizontal)
+
+        # Left Collapsible 179-Problem Drawer (Hidden in Focused Mode by default!)
+        self.library_panel = QFrame()
+        self.library_panel.setProperty("class", "Card")
+        lp = QVBoxLayout(self.library_panel)
+        lp.setContentsMargins(10, 10, 10, 10)
+        lp.setSpacing(6)
+
+        self.f_query = QLineEdit()
+        self.f_query.setPlaceholderText("搜题号(1001-1179)或关键词...")
+        self.f_query.textChanged.connect(self._populate_problem_list)
+        lp.addWidget(self.f_query)
 
         self.f_cat = QComboBox()
-        self.f_cat.addItem("全部 12 大算法模块 (179题)", "all")
+        self.f_cat.addItem("全部 12 大考点 (179题)", "all")
         for c in self.engine.algo_analysis["categories"]:
             self.f_cat.addItem(f"{c['category']} ({c['primaryCount']})", c["category"])
-        self.f_cat.currentIndexChanged.connect(self._refresh_problem_list)
+        self.f_cat.currentIndexChanged.connect(self._populate_problem_list)
+        lp.addWidget(self.f_cat)
 
-        self.f_score = QComboBox()
-        for label, val in [("全部分值", "all"), ("20 分题 (46题)", "20"), ("25 分题 (92题)", "25"), ("30 分题 (41题)", "30")]:
-            self.f_score.addItem(label, val)
-        self.f_score.currentIndexChanged.connect(self._refresh_problem_list)
-
-        self.f_py = QComboBox()
-        for label, val in [
-            ("全部 Python 适性策略", "all"),
-            ("🔥 近届最新真题 (1140-1179)", "recent"),
-            ("🐍 Python 降维打击题 (55题)", "advantage"),
-            ("⚡ 快读规范稳过题 (103题)", "fast_io"),
-            ("⚠️ <=200ms 高危卡常题 (21题)", "tight_limit"),
-        ]:
-            self.f_py.addItem(label, val)
-        self.f_py.currentIndexChanged.connect(self._refresh_problem_list)
-
-        self.f_status = QComboBox()
-        for label, val in [
-            ("全部状态", "all"),
-            ("未开始", "todo"),
-            ("攻克中", "learning"),
-            ("✅ Python 已 AC", "ac_python"),
-            ("⚠️ 卡常 / 待复盘", "review_tle"),
-        ]:
-            self.f_status.addItem(label, val)
-        self.f_status.currentIndexChanged.connect(self._refresh_problem_list)
-
-        f_row.addWidget(self.f_search, 2)
-        f_row.addWidget(self.f_cat, 1)
-        f_row.addWidget(self.f_score)
-        f_row.addWidget(self.f_py, 1)
-        f_row.addWidget(self.f_status)
-        vbox.addLayout(f_row)
-
-        splitter = QSplitter(Qt.Horizontal)
-
-        # Left problem list
-        left_panel = QWidget()
-        ll = QVBoxLayout(left_panel)
-        ll.setContentsMargins(0, 0, 0, 0)
-        ll.setSpacing(4)
         self.prob_count_lbl = QLabel("共 179 题")
-        self.prob_count_lbl.setStyleSheet("color: #475569; font-size: 12px; font-weight: 600;")
+        self.prob_count_lbl.setStyleSheet("font-size:12px; color:#64748b;")
+        lp.addWidget(self.prob_count_lbl)
+
         self.prob_list = QListWidget()
-        self.prob_list.currentItemChanged.connect(self._on_prob_list_selected)
-        ll.addWidget(self.prob_count_lbl)
-        ll.addWidget(self.prob_list, 1)
-        left_panel.setMinimumWidth(265)
-        splitter.addWidget(left_panel)
+        self.prob_list.setStyleSheet("QListWidget { border:none; } QListWidget::item { padding:7px 6px; border-bottom:1px solid #f1f5f9; }")
+        self.prob_list.currentItemChanged.connect(self._on_problem_item_selected)
+        lp.addWidget(self.prob_list, 1)
+        self.library_panel.setVisible(False)
+        main_split.addWidget(self.library_panel)
 
-        # Right workspace (Statement + Python3 IDE)
-        right_card = QFrame()
-        right_card.setProperty("class", "Card")
-        rl = QVBoxLayout(right_card)
-        rl.setContentsMargins(14, 12, 14, 12)
-        rl.setSpacing(10)
+        # Center Reading Card (3 Clean Step Tabs)
+        read_card = QFrame()
+        read_card.setProperty("class", "Card")
+        rl = QVBoxLayout(read_card)
+        rl.setContentsMargins(12, 12, 12, 12)
 
-        head_row = QHBoxLayout()
-        self.prob_title_lbl = QLabel("")
-        self.prob_title_lbl.setWordWrap(True)
-        head_row.addWidget(self.prob_title_lbl, 1)
+        self.doc_tabs = QTabWidget()
+        self.zh_browser = QTextBrowser()
+        self.zh_browser.setOpenExternalLinks(True)
+        self.en_browser = QTextBrowser()
+        self.en_browser.setOpenExternalLinks(True)
 
-        head_row.addWidget(QLabel("掌握状态:"))
-        self.prob_status_cb = QComboBox()
-        for label, val in [
-            ("未开始", "todo"),
-            ("攻克中", "learning"),
-            ("✅ Python 已 AC", "ac_python"),
-            ("⚠️ 卡常 / 待复盘", "review_tle"),
-        ]:
-            self.prob_status_cb.addItem(label, val)
-        self.prob_status_cb.activated.connect(self._on_prob_status_changed)
-        head_row.addWidget(self.prob_status_cb)
-        rl.addLayout(head_row)
-
-        inner_split = QSplitter(Qt.Horizontal)
-
-        # Statement & Solution Reader Tabs
-        self.prob_tabs = QTabWidget()
-        self.txt_zh = QTextBrowser()
-        self.txt_zh.setOpenExternalLinks(True)
-        self.txt_en = QTextBrowser()
-        self.txt_en.setOpenExternalLinks(True)
-
-        tpl_wrap = QWidget()
-        twl = QVBoxLayout(tpl_wrap)
-        twl.setContentsMargins(6, 6, 6, 6)
-        load_tpl_btn = QPushButton("⬇ 将此 Python 3 模板载入右侧编辑器")
-        load_tpl_btn.clicked.connect(self._load_template_to_editor)
-        self.txt_tpl = QTextBrowser()
-        twl.addWidget(load_tpl_btn)
-        twl.addWidget(self.txt_tpl, 1)
-
-        sol_wrap = QWidget()
-        swl = QVBoxLayout(sol_wrap)
-        swl.setContentsMargins(6, 6, 6, 6)
-        self.load_pysol_btn = QPushButton("🐍 将本题 Python 3 参考题解载入右侧编辑器实测")
+        sol_tab = QWidget()
+        sv = QVBoxLayout(sol_tab)
+        sv.setContentsMargins(8, 8, 8, 8)
+        sol_top = QHBoxLayout()
+        self.load_tpl_btn = QPushButton("📋 把对应模板载入右侧代码框")
+        self.load_tpl_btn.clicked.connect(self._load_tpl_to_editor)
+        self.load_pysol_btn = QPushButton("🐍 把 Python3 参考答案载入右侧")
         self.load_pysol_btn.clicked.connect(self._load_pysol_to_editor)
-        self.txt_sol = QTextBrowser()
-        swl.addWidget(self.load_pysol_btn)
-        swl.addWidget(self.txt_sol, 1)
+        sol_top.addWidget(self.load_tpl_btn)
+        sol_top.addWidget(self.load_pysol_btn)
+        sol_top.addStretch(1)
+        sv.addLayout(sol_top)
+        self.sol_browser = QTextBrowser()
+        sv.addWidget(self.sol_browser, 1)
 
-        self.prob_tabs.addTab(self.txt_zh, "中文题意与思路")
-        self.prob_tabs.addTab(self.txt_en, "官方英文原题")
-        self.prob_tabs.addTab(tpl_wrap, "Python3 对应模板")
-        self.prob_tabs.addTab(sol_wrap, "AC 参考题解")
-        inner_split.addWidget(self.prob_tabs)
+        self.doc_tabs.addTab(self.zh_browser, "📖 1. 中文题意与样例")
+        self.doc_tabs.addTab(self.en_browser, "🔤 2. 英文原题对照")
+        self.doc_tabs.addTab(sol_tab, "💡 3. 卡壳看模板与答案")
+        rl.addWidget(self.doc_tabs, 1)
+        main_split.addWidget(read_card)
 
-        # Python 3 Code Editor & Judge Output
-        ide_box = QWidget()
-        il = QVBoxLayout(ide_box)
-        il.setContentsMargins(4, 0, 0, 0)
+        # Right Python 3 Code Sandbox Card
+        ide_card = QFrame()
+        ide_card.setProperty("class", "Card")
+        il = QVBoxLayout(ide_card)
+        il.setContentsMargins(12, 12, 12, 12)
         il.setSpacing(8)
 
         ide_bar = QHBoxLayout()
         ide_bar.setSpacing(6)
-        ide_bar.addWidget(QLabel("<b>Python 3 沙箱</b>"))
+        ide_bar.addWidget(QLabel("<b>Python 3 代码区</b>"))
         ide_bar.addStretch(1)
-        rst_btn = QPushButton("重置底座")
+        rst_btn = QPushButton("重置模板")
         rst_btn.clicked.connect(lambda: self.code_editor.setPlainText(STARTER_PY_CODE))
         save_btn = QPushButton("保存草稿")
         save_btn.clicked.connect(self._save_current_draft)
-        self.run_btn = QPushButton("▶ 运行样例")
+        self.run_btn = QPushButton("▶ 运行测试 (Ctrl+Enter)")
         self.run_btn.setObjectName("PrimaryBtn")
-        self.run_btn.setToolTip("快捷键 Ctrl+Enter 运行全部官方样例")
+        self.run_btn.setCursor(Qt.PointingHandCursor)
         self.run_btn.clicked.connect(lambda: self._execute_judge(False))
         ide_bar.addWidget(rst_btn)
         ide_bar.addWidget(save_btn)
@@ -845,557 +992,714 @@ class PatCoachMainWindow(QMainWindow):
         self.code_editor.runRequested.connect(lambda: self._execute_judge(False))
         il.addWidget(self.code_editor, 3)
 
-        note_row = QHBoxLayout()
-        self.prob_note_edit = QLineEdit()
-        self.prob_note_edit.setPlaceholderText("本题避坑笔记（如 N=1 边界、末尾英文句号、孤立废节点）...")
-        self.custom_in_edit = QLineEdit()
-        self.custom_in_edit.setPlaceholderText("单行/多行自定义输入（用 \\n 表示换行）...")
-        run_cus_btn = QPushButton("跑自定义")
-        run_cus_btn.clicked.connect(lambda: self._execute_judge(True))
-        note_row.addWidget(self.prob_note_edit, 1)
-        note_row.addWidget(self.custom_in_edit, 1)
-        note_row.addWidget(run_cus_btn)
-        il.addLayout(note_row)
+        # Success Next-Step Banner (Appears automatically when samples pass!)
+        self.ac_banner = QFrame()
+        self.ac_banner.setStyleSheet("background:#dcfce7; border:1px solid #86efac; border-radius:8px;")
+        acb = QHBoxLayout(self.ac_banner)
+        acb.setContentsMargins(12, 8, 12, 8)
+        self.ac_banner_lbl = QLabel("🎉 全部官方样例测试通过！")
+        self.ac_banner_lbl.setStyleSheet("color:#15803d; font-weight:700; background:transparent; border:none;")
+        self.ac_next_btn = QPushButton("✅ 记为已通过并做下一题 →")
+        self.ac_next_btn.setObjectName("SuccessBtn")
+        self.ac_next_btn.setCursor(Qt.PointingHandCursor)
+        self.ac_next_btn.clicked.connect(self._mark_ac_and_go_next)
+        acb.addWidget(self.ac_banner_lbl, 1)
+        acb.addWidget(self.ac_next_btn)
+        self.ac_banner.setVisible(False)
+        il.addWidget(self.ac_banner)
 
-        self.judge_browser = QTextBrowser()
-        self.judge_browser.setMaximumHeight(205)
-        self.judge_browser.setPlaceholderText("点击「▶ 运行官方样例」或按 Ctrl+Enter，在此查看评测结果、耗时与 PAT Python 3 静态风险扫描...")
-        il.addWidget(self.judge_browser, 2)
+        self.judge_output = QTextBrowser()
+        self.judge_output.setMaximumHeight(175)
+        self.judge_output.setHtml(
+            "<div style='color:#64748b;padding:6px;'>写完代码后点右上角 <b>「▶ 运行测试」</b>（或按快捷键 Ctrl+Enter），自动用官方样例检验输出。</div>"
+        )
+        il.addWidget(self.judge_output, 1)
 
-        inner_split.addWidget(ide_box)
-        inner_split.setSizes([540, 560])
-        rl.addWidget(inner_split, 1)
+        # Collapsible Advanced Drawer (Custom Input & Note — hidden by default for calm UI)
+        adv_toggle = QPushButton("▸ 高级选项：自定义测试输入 / 错题笔记")
+        adv_toggle.setStyleSheet("text-align:left; color:#64748b; background:transparent; border:none; padding:2px;")
+        self.adv_box = QWidget()
+        adv_lay = QHBoxLayout(self.adv_box)
+        adv_lay.setContentsMargins(0, 0, 0, 0)
+        self.note_input = QLineEdit()
+        self.note_input.setPlaceholderText("记一句本题易错点...")
+        self.custom_stdin = QLineEdit()
+        self.custom_stdin.setPlaceholderText("输入自定义测试数据...")
+        run_c_btn = QPushButton("跑自定义")
+        run_c_btn.clicked.connect(lambda: self._execute_judge(True))
+        adv_lay.addWidget(self.note_input, 1)
+        adv_lay.addWidget(self.custom_stdin, 1)
+        adv_lay.addWidget(run_c_btn)
+        self.adv_box.setVisible(False)
+        adv_toggle.clicked.connect(
+            lambda: (
+                self.adv_box.setVisible(not self.adv_box.isVisible()),
+                adv_toggle.setText(
+                    ("▾ " if self.adv_box.isVisible() else "▸ ") + "高级选项：自定义测试输入 / 错题笔记"
+                ),
+            )
+        )
+        il.addWidget(adv_toggle)
+        il.addWidget(self.adv_box)
 
-        splitter.addWidget(right_card)
-        splitter.setSizes([290, 1060])
-        vbox.addWidget(splitter, 1)
+        main_split.addWidget(ide_card)
+        main_split.setSizes([250, 530, 560])
+        vbox.addWidget(main_split, 1)
         return page
 
-    def _refresh_problem_list(self) -> None:
-        kw = self.f_search.text().strip().lower()
+    def _toggle_library_drawer(self) -> None:
+        self.library_drawer_open = not self.library_drawer_open
+        self.library_panel.setVisible(self.library_drawer_open)
+        self.toggle_lib_btn.setText("✕ 收起179题库" if self.library_drawer_open else "📚 展开全部179题库")
+
+    def _populate_problem_list(self) -> None:
+        kw = self.f_query.text().strip().lower()
         cat = self.f_cat.currentData()
-        sc = self.f_score.currentData()
-        py_s = self.f_py.currentData()
-        st_f = self.f_status.currentData()
         recs = self.engine.user_state.get("problemRecords", {})
 
         self.prob_list.blockSignals(True)
         self.prob_list.clear()
         matched = 0
-        select_row = 0
+        sel_row = 0
         for p in self.engine.problems:
             if cat != "all" and p["primaryCategory"] != cat:
                 continue
-            if sc != "all" and str(p["score"]) != sc:
-                continue
-            if py_s == "recent" and not p.get("isRecentExam"):
-                continue
-            if py_s not in ("all", "recent") and p["pythonStrategy"] != py_s:
-                continue
-            st = recs.get(p["id"], {}).get("status", "todo")
-            if st_f != "all" and st != st_f:
-                continue
             if kw and kw not in f"{p['id']} {p['title']} {p['summaryZh']} {p['primaryCategory']}".lower():
                 continue
-
-            prefix = "✅ " if st == "ac_python" else ("⚠️ " if st == "review_tle" else ("🔥 " if p["pythonStrategy"] == "advantage" else ""))
-            item = QListWidgetItem(f"{prefix}{p['id']} · {p['title']} ({p['score']}分)")
+            st = recs.get(p["id"], {}).get("status", "todo")
+            mark = "✅ " if st == "ac_python" else ""
+            item = QListWidgetItem(f"{mark}{p['id']} · {p['title']} ({p['score']}分)")
             item.setData(Qt.UserRole, p["id"])
             if st == "ac_python":
                 item.setForeground(QColor("#15803d"))
             self.prob_list.addItem(item)
             if p["id"] == self.selected_pid:
-                select_row = matched
+                sel_row = matched
             matched += 1
 
         self.prob_count_lbl.setText(f"筛选结果：{matched} / 179 题")
         if matched > 0:
-            self.prob_list.setCurrentRow(select_row)
-            cur_pid = self.prob_list.item(select_row).data(Qt.UserRole)
-            if cur_pid != self.selected_pid:
-                self.selected_pid = cur_pid
+            self.prob_list.setCurrentRow(sel_row)
         self.prob_list.blockSignals(False)
-        self._load_problem_into_workspace(self.selected_pid)
 
-    def _on_prob_list_selected(self, current: Optional[QListWidgetItem], _) -> None:
-        if not current:
-            return
-        pid = current.data(Qt.UserRole)
-        if pid and pid != self.selected_pid:
-            self.selected_pid = pid
-            self._load_problem_into_workspace(pid)
+    def _on_problem_item_selected(self, cur: Optional[QListWidgetItem], _prev=None) -> None:
+        if cur:
+            self._load_problem_into_workspace(cur.data(Qt.UserRole))
 
     def _load_problem_into_workspace(self, pid: str) -> None:
-        p = self.engine.problem_map.get(pid)
-        if not p:
+        if pid not in self.engine.problem_map:
             return
-        tpl = self.engine.template_map.get(p["pythonTemplateId"])
+        self.selected_pid = pid
+        p = self.engine.problem_map[pid]
         rec = self.engine.user_state.get("problemRecords", {}).get(pid, {})
+        self.ac_banner.setVisible(False)
 
-        py_badge = {
-            "advantage": "<span style='background:#dcfce7;color:#15803d;padding:2px 8px;border-radius:6px;'>🐍 Py3降维打击</span>",
-            "fast_io": "<span style='background:#dbeafe;color:#1d4ed8;padding:2px 8px;border-radius:6px;'>⚡ 快读规范稳过</span>",
-            "tight_limit": "<span style='background:#fef3c7;color:#b45309;padding:2px 8px;border-radius:6px;'>⚠️ <=200ms卡常</span>",
-        }.get(p["pythonStrategy"], "")
-
-        self.prob_title_lbl.setText(
-            f"<span style='font-size:17px;font-weight:800;'>{p['id']}. {html.escape(p['title'])}</span> &nbsp;"
-            f"<b>{p['score']} 分</b> · {p['timeLimitMs']}ms · 通过率 {p['passRate']*100:.1f}% &nbsp;{py_badge}"
+        self.prob_title_lbl.setText(f"{p['id']}. {p['title']}")
+        strat = p["pythonStrategy"]
+        badge = (
+            "<span style='background:#dcfce7;color:#15803d;padding:3px 8px;border-radius:6px;font-weight:700;font-size:12px;'>🐍 Python优势题</span>"
+            if strat == "advantage"
+            else (
+                "<span style='background:#fef3c7;color:#b45309;padding:3px 8px;border-radius:6px;font-weight:700;font-size:12px;'>⚠️ 注意快读防超时</span>"
+                if strat == "tight_limit"
+                else "<span style='background:#dbeafe;color:#1d4ed8;padding:3px 8px;border-radius:6px;font-weight:700;font-size:12px;'>⚡ 快读稳过</span>"
+            )
         )
+        self.prob_meta_lbl.setText(f"<b>{p['score']}分</b> · {p['timeLimitMs']}ms &nbsp;{badge}")
 
+        self.prob_status_cb.blockSignals(True)
         st = rec.get("status", "todo")
-        for i in range(self.prob_status_cb.count()):
-            if self.prob_status_cb.itemData(i) == st:
-                self.prob_status_cb.setCurrentIndex(i)
+        idx = self.prob_status_cb.findData(st)
+        self.prob_status_cb.setCurrentIndex(max(0, idx))
+        self.prob_status_cb.blockSignals(False)
 
-        samples_html = ""
-        for sc in p.get("sampleCases", []):
-            samples_html += (
-                f"<h4>{html.escape(sc['label'])}</h4>"
-                f"<b>输入：</b><pre style='background:#0f172a;color:#e2e8f0;padding:8px;border-radius:6px;'>{html.escape(sc['input'].rstrip())}</pre>"
-                f"<b>期望输出：</b><pre style='background:#0f172a;color:#86efac;padding:8px;border-radius:6px;'>{html.escape(sc['output'])}</pre>"
-            )
-
-        self.txt_zh.setHtml(
-            f"<div style='line-height:1.6;'>"
-            f"<div style='background:#eff6ff;border-left:4px solid #2563eb;padding:8px 10px;margin-bottom:10px;'>"
-            f"<b>Python 3 考场策略：</b>{html.escape(p['pythonTip'])}</div>"
-            f"<h3>中文题意提炼</h3><p>{html.escape(p['summaryZh']).replace(chr(10), '<br/>')}</p>"
-            f"<h3>算法与数据结构核心思路（{html.escape(p['zhSource'])}）</h3>"
-            f"<p>{html.escape(p.get('analysisZh') or '结合右侧对应模板直接建模求解。').replace(chr(10), '<br/>')}</p>"
-            f"{samples_html}</div>"
+        samples_html = "".join(
+            f"<div style='margin-top:10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px;'>"
+            f"<b>{html.escape(sc['label'])}</b>"
+            f"<div style='margin-top:6px;font-size:12px;color:#64748b;'>输入：</div>"
+            f"<pre style='background:#0f172a;color:#e2e8f0;padding:8px;border-radius:6px;'>{html.escape(sc['input'].rstrip())}</pre>"
+            f"<div style='font-size:12px;color:#64748b;'>期望输出：</div>"
+            f"<pre style='background:#0f172a;color:#86efac;padding:8px;border-radius:6px;'>{html.escape(sc['output'])}</pre></div>"
+            for sc in p.get("sampleCases", [])
+        )
+        self.zh_browser.setHtml(
+            f"<div style='line-height:1.65;font-size:13.5px;'>"
+            f"<div style='background:#eff6ff;border-left:4px solid #2563eb;padding:9px 12px;margin-bottom:12px;'>"
+            f"<b>Python 3 做题提示：</b>{html.escape(p['pythonTip'])}</div>"
+            f"<h3 style='margin:6px 0;'>题目要你做什么（中文提炼）</h3>"
+            f"<p>{html.escape(p['summaryZh']).replace(chr(10), '<br/>')}</p>"
+            f"<h3 style='margin:14px 0 6px;'>解题思路</h3>"
+            f"<p>{html.escape(p.get('analysisZh') or '结合题目输入规模与模板直接建模求解。').replace(chr(10), '<br/>')}</p>"
+            f"<h3 style='margin:14px 0 6px;'>官方测试样例</h3>{samples_html}</div>"
         )
 
-        self.txt_en.setHtml(
-            f"<p><a href='{html.escape(p['pintiaUrl'])}'>在 Pintia 官网打开本题 ↗</a> &nbsp;|&nbsp; "
-            f"<span style='color:#64748b;'>建议限速 4 分钟内通读并圈出破平局与无解输出词</span></p>"
-            f"<pre style='white-space:pre-wrap;font-family:Consolas,Microsoft YaHei;line-height:1.55;'>{html.escape(p['contentEn'])}</pre>"
+        en_md = html.escape(p.get("contentEn", "")).replace("\n", "<br/>")
+        self.en_browser.setHtml(
+            f"<div style='line-height:1.65;font-size:13.5px;'>"
+            f"<p style='color:#64748b;font-size:12.5px;'>💡 建议试着自己在 4 分钟内找出 Input / Output 里的边界词和破平局顺序 | "
+            f"<a href='{html.escape(p['pintiaUrl'])}'>在 Pintia 官网查看原题 ↗</a></p><hr/>{en_md}</div>"
         )
 
-        if tpl:
-            pits = "".join(f"<li>{html.escape(x)}</li>" for x in tpl.get("pitfalls", []))
-            self.txt_tpl.setHtml(
-                f"<h3>{html.escape(tpl['title'])}</h3>"
-                f"<p><b>适用场景：</b>{html.escape(tpl['whenToUse'])}</p>"
-                f"<ul style='color:#b45309;'>{pits}</ul>"
-                f"<pre style='background:#0f172a;color:#f8fafc;padding:10px;border-radius:6px;'>{html.escape(tpl['code'])}</pre>"
-            )
-
+        tpl = self.engine.template_map.get(p["pythonTemplateId"])
         sol = p.get("solutions", {})
-        py_sol = sol.get("python3", "")
-        self.load_pysol_btn.setVisible(bool(py_sol))
-        sol_html = ""
-        if py_sol:
-            sol_html += (
-                f"<h3>🐍 {html.escape(sol.get('python3Source', 'Python 3 AC 题解'))}</h3>"
-                f"<pre style='background:#0f172a;color:#86efac;padding:10px;border-radius:6px;'>{html.escape(py_sol)}</pre>"
+        self.load_pysol_btn.setVisible(bool(sol.get("python3")))
+        sol_parts = []
+        if tpl:
+            sol_parts.append(
+                f"<h4>🧩 对应 Python 3 模板：{html.escape(tpl['title'])}</h4>"
+                f"<pre style='background:#0f172a;color:#e2e8f0;padding:10px;border-radius:8px;'>{html.escape(tpl['code'])}</pre>"
             )
-        sol_html += (
-            f"<h3>📘 {html.escape(sol.get('cppPrimarySource', 'C++ AC 题解'))}</h3>"
-            f"<pre style='background:#0f172a;color:#e2e8f0;padding:10px;border-radius:6px;'>{html.escape(sol.get('cppPrimary', ''))}</pre>"
-        )
-        if sol.get("cppAlt"):
-            sol_html += (
-                f"<h3>📗 {html.escape(sol.get('cppAltSource', '第二种 C++ 写法'))}</h3>"
-                f"<pre style='background:#0f172a;color:#e2e8f0;padding:10px;border-radius:6px;'>{html.escape(sol['cppAlt'])}</pre>"
+        if sol.get("python3"):
+            sol_parts.append(
+                f"<h4>🐍 Python 3 参考满分写法</h4>"
+                f"<pre style='background:#0f172a;color:#86efac;padding:10px;border-radius:8px;'>{html.escape(sol['python3'])}</pre>"
             )
-        self.txt_sol.setHtml(sol_html)
+        if sol.get("cppPrimary"):
+            sol_parts.append(
+                f"<h4>📘 C++ AC 标准逻辑对照（可按此逻辑用上方 Python 模板改写）</h4>"
+                f"<pre style='background:#0f172a;color:#cbd5e1;padding:10px;border-radius:8px;'>{html.escape(sol['cppPrimary'])}</pre>"
+            )
+        self.sol_browser.setHtml("".join(sol_parts))
 
-        self.code_editor.setPlainText(rec.get("draftCode") or py_sol or STARTER_PY_CODE)
-        self.prob_note_edit.setText(rec.get("note", ""))
-        self.judge_browser.clear()
+        # IMPORTANT: Do NOT pre-fill spoiler solution! Pre-fill user's saved draft or clean fast-IO starter code.
+        self.code_editor.setPlainText(rec.get("draftCode") or STARTER_PY_CODE)
+        self.note_input.setText(rec.get("note", ""))
 
-    def _load_template_to_editor(self) -> None:
-        p = self.engine.problem_map.get(self.selected_pid)
-        tpl = self.engine.template_map.get(p["pythonTemplateId"]) if p else None
+    def _load_tpl_to_editor(self) -> None:
+        p = self.engine.problem_map[self.selected_pid]
+        tpl = self.engine.template_map.get(p["pythonTemplateId"])
         if tpl:
             self.code_editor.setPlainText(tpl["code"])
 
     def _load_pysol_to_editor(self) -> None:
-        p = self.engine.problem_map.get(self.selected_pid)
-        if p and p["solutions"].get("python3"):
-            self.code_editor.setPlainText(p["solutions"]["python3"])
-
-    def _on_prob_status_changed(self) -> None:
-        self._save_current_draft()
+        sol = self.engine.problem_map[self.selected_pid].get("solutions", {}).get("python3")
+        if sol:
+            self.code_editor.setPlainText(sol)
 
     def _save_current_draft(self) -> None:
         self.engine.update_problem_record(
             self.selected_pid,
             status=self.prob_status_cb.currentData(),
             draft_code=self.code_editor.toPlainText(),
-            note=self.prob_note_edit.text(),
+            note=self.note_input.text(),
         )
-        self.refresh_all(keep_editor=True)
+        self.refresh_all_views()
+
+    def _on_prob_status_changed(self) -> None:
+        self.engine.update_problem_record(
+            self.selected_pid,
+            status=self.prob_status_cb.currentData(),
+            draft_code=self.code_editor.toPlainText(),
+            note=self.note_input.text(),
+        )
+        self.refresh_all_views()
 
     def _execute_judge(self, use_custom: bool) -> None:
-        if self._worker and self._worker.isRunning():
+        if self.judge_worker and self.judge_worker.isRunning():
             return
         self.run_btn.setEnabled(False)
-        self.run_btn.setText("评测运行中...")
-        custom_in = self.custom_in_edit.text().replace("\\n", "\n") if use_custom else None
-        self._worker = _JudgeWorker(
-            self.engine, self.selected_pid, self.code_editor.toPlainText(), custom_in
-        )
-        self._worker.finishedJudge.connect(self._on_judge_finished)
-        self._worker.start()
+        self.ac_banner.setVisible(False)
+        self.judge_output.setHtml("<div style='padding:8px;color:#2563eb;font-weight:700;'>⏳ 正在运行 Python 3 测试样例...</div>")
+        custom_in = self.custom_stdin.text() if use_custom else None
+        self.judge_worker = _JudgeWorker(self.engine, self.selected_pid, self.code_editor.toPlainText(), custom_in)
+        self.judge_worker.finishedJudge.connect(self._on_judge_finished)
+        self.judge_worker.start()
 
     def _on_judge_finished(self, res: Dict) -> None:
         self.run_btn.setEnabled(True)
-        self.run_btn.setText("▶ 运行官方样例")
-
         parts = []
-        for w in res.get("warnings", []):
-            parts.append(f"<div style='background:#fef3c7;color:#b45309;padding:6px 8px;margin-bottom:6px;'>⚠️ {html.escape(w)}</div>")
-
-        all_ac = res["mode"] == "samples" and all(r["verdict"] == "AC" for r in res["results"])
-        if all_ac and res["results"]:
+        if res.get("warnings"):
+            items = "".join(f"<li>{html.escape(w)}</li>" for w in res["warnings"])
             parts.append(
-                "<div style='background:#dcfce7;color:#15803d;padding:6px 8px;font-weight:700;margin-bottom:6px;'>"
-                "🎉 全部官方样例评测通过 (AC)！可右上角切换状态为「Python 已 AC」同步更新冲刺课表。</div>"
+                f"<div style='background:#fffbeb;border:1px solid #fde68a;padding:8px;border-radius:6px;color:#92400e;margin-bottom:8px;'>"
+                f"<b>⚠️ Python 3 考场隐患提醒：</b><ul style='margin:4px 0;'>{items}</ul></div>"
             )
 
+        all_ac = res["mode"] == "samples" and all(r["verdict"] == "AC" for r in res["results"])
+        if all_ac:
+            mission = self.engine.get_today_mission()
+            # Find if there is another unfinished problem in today's mission
+            next_p = next(
+                (x["id"] for x in mission["problems"] if not x["isDone"] and x["id"] != self.selected_pid),
+                None,
+            )
+            if next_p:
+                self.ac_next_btn.setText(f"✅ 记为已通过，继续做下一题 ({next_p}) →")
+                self.ac_next_btn.setProperty("nextPid", next_p)
+            else:
+                self.ac_next_btn.setText("✅ 记为已通过，返回今日任务 →")
+                self.ac_next_btn.setProperty("nextPid", "")
+            self.ac_banner.setVisible(True)
+
+        v_map = {
+            "AC": ("✅ 测试通过 (AC)", "#15803d"),
+            "PE": ("⚠️ 格式多/少了空格或换行 (PE)", "#b45309"),
+            "WA": ("❌ 输出与答案不一致 (WA)", "#b91c1c"),
+            "NZEC": ("💥 代码报错退出 (Runtime Error)", "#b91c1c"),
+            "TLE": ("⏱️ 运行超时 (TLE)", "#b91c1c"),
+            "DONE": ("▶ 自定义运行完毕", "#1d4ed8"),
+        }
         for r in res["results"]:
-            color = "#15803d" if r["verdict"] == "AC" else ("#b45309" if r["verdict"] == "PE" else "#dc2626")
+            txt, col = v_map.get(r["verdict"], ("完成", "#1d4ed8"))
             parts.append(
-                f"<div style='border:1px solid #cbd5e1;padding:6px 8px;margin-bottom:6px;'>"
-                f"<b>{html.escape(r['label'])}</b> — "
-                f"<span style='color:{color};font-weight:800;'>{r['verdict']}</span> "
-                f"({r['elapsedMs']} ms / 时限 {r['timeLimitMs']} ms)"
-                f"<pre style='background:#0f172a;color:#e2e8f0;padding:6px;margin:4px 0;'>{html.escape(r['actual'] or '(无输出)')}</pre>"
+                f"<div style='border:1px solid #e2e8f0;border-radius:6px;padding:8px;margin-bottom:6px;'>"
+                f"<b>{html.escape(r['label'])}</b> · <span style='color:{col};font-weight:700;'>{txt}</span> "
+                f"<span style='color:#64748b;font-size:12px;'>({r['elapsedMs']}ms)</span>"
+                f"<pre style='background:#0f172a;color:#e2e8f0;padding:6px;border-radius:5px;margin:4px 0 0;'>"
+                f"你的输出：{html.escape(r['actual'] or '(空)')}"
+                + (f"\n期望输出：{html.escape(str(r['expected']))}" if r["verdict"] != "AC" and r.get("expected") else "")
+                + "</pre>"
                 + (
-                    f"<div style='color:#64748b;font-size:12px;'>期望输出：<code>{html.escape(r['expected'])}</code></div>"
-                    if r["verdict"] != "AC" and r.get("expected")
-                    else ""
-                )
-                + (
-                    f"<pre style='background:#450a0a;color:#fecaca;padding:6px;'>{html.escape(r['stderr'])}</pre>"
+                    f"<pre style='background:#450a0a;color:#fca5a5;padding:6px;border-radius:5px;margin-top:4px;'>{html.escape(r['stderr'])}</pre>"
                     if r.get("stderr")
                     else ""
                 )
                 + "</div>"
             )
-        self.judge_browser.setHtml("".join(parts))
+        self.judge_output.setHtml("".join(parts))
 
-    # ================= Page 3: PAT English Emergency Cabin =================
+    def _mark_ac_and_go_next(self) -> None:
+        next_pid = self.ac_next_btn.property("nextPid") or ""
+        self.engine.update_problem_record(
+            self.selected_pid,
+            status="ac_python",
+            draft_code=self.code_editor.toPlainText(),
+            note=self.note_input.text(),
+        )
+        self.refresh_all_views()
+        if next_pid:
+            self.open_problem_focused(next_pid, collapse_library=True)
+        else:
+            self.switch_page(0)
+
+    # =========================================================================
+    # PAGE 2: 🔤 英语词卡 (Clean Flashcard Launcher + 8 Sentences + 59 Words)
+    # =========================================================================
     def _create_english_page(self) -> QWidget:
         page = QWidget()
         vbox = QVBoxLayout(page)
-        vbox.setContentsMargins(18, 14, 18, 16)
-        vbox.setSpacing(12)
+        vbox.setContentsMargins(24, 20, 24, 20)
+        vbox.setSpacing(14)
 
-        banner = QFrame()
-        banner.setProperty("class", "AccentCard")
-        bl = QHBoxLayout(banner)
-        bl.setContentsMargins(14, 10, 14, 10)
-        bl.addWidget(
-            QLabel(
-                "<b>PAT 英语急救舱（针对摸底 20→85+ 分定制）</b>：全库 179 题场均仅 <b>204 词/题</b>！"
-                "无需盲背六级大纲，吃透下方 <b>8 大生死规范句式 + 63 个高频核心词</b> 即可 16 分钟无障碍拆读整卷 4 题。"
-            ),
-            1,
-        )
-        hud_trigger = QPushButton("📌 弹出桌面置顶闪卡小窗")
-        hud_trigger.setObjectName("PrimaryBtn")
-        hud_trigger.clicked.connect(self.toggle_floating_hud)
-        bl.addWidget(hud_trigger)
-        vbox.addWidget(banner)
+        hero = QFrame()
+        hero.setProperty("class", "Card")
+        hl = QHBoxLayout(hero)
+        hl.setContentsMargins(20, 16, 20, 16)
+        self.en_hero_lbl = QLabel("")
+        self.en_hero_lbl.setWordWrap(True)
+        hl.addWidget(self.en_hero_lbl, 1)
 
-        # 8 Sentence patterns table
-        sp_table = QTableWidget(len(self.engine.english_analysis["sentencePatterns"]), 3)
-        sp_table.setHorizontalHeaderLabels(["PAT 英文原句生死规范模式", "中文精准释义", "Python 3 代码直译条件映射"])
-        sp_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
-        sp_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
-        sp_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.Stretch)
-        sp_table.verticalHeader().setVisible(False)
-        sp_table.setMaximumHeight(225)
-        for row, sp in enumerate(self.engine.english_analysis["sentencePatterns"]):
-            it0 = QTableWidgetItem(sp["pattern"])
-            it0.setForeground(QColor("#1d4ed8"))
-            it0.setFont(QFont("Consolas", 10, QFont.Bold))
-            sp_table.setItem(row, 0, it0)
-            sp_table.setItem(row, 1, QTableWidgetItem(sp["translation"]))
-            sp_table.setItem(row, 2, QTableWidgetItem(sp["codingMapping"]))
-        vbox.addWidget(sp_table)
+        quiz_btn = QPushButton("▶ 抽 6 个未掌握词开始翻卡速记")
+        quiz_btn.setObjectName("PrimaryBtn")
+        quiz_btn.setCursor(Qt.PointingHandCursor)
+        quiz_btn.clicked.connect(self._launch_random_word_batch)
+        hl.addWidget(quiz_btn)
+        vbox.addWidget(hero)
 
-        # Lexicon filters
-        wf = QHBoxLayout()
+        tabs = QTabWidget()
+
+        # Sub-tab 1: 59 Core Words
+        w_tab = QWidget()
+        wl = QVBoxLayout(w_tab)
+        wl.setContentsMargins(14, 14, 14, 14)
+        fbar = QHBoxLayout()
         self.w_search = QLineEdit()
-        self.w_search.setPlaceholderText("搜索英文术语、中文含义或考场避坑提示...")
-        self.w_search.textChanged.connect(self._render_word_table)
-
-        self.w_mod = QComboBox()
-        self.w_mod.addItem("全部 5 大词汇领域 (63词)", "all")
-        for m in self.engine.english_analysis["lexiconModules"]:
-            self.w_mod.addItem(f"{m['module']} ({m['count']}词)", m["module"])
-        self.w_mod.currentIndexChanged.connect(self._render_word_table)
-
+        self.w_search.setPlaceholderText("搜索英文单词或中文含义...")
+        self.w_search.textChanged.connect(self._render_word_cards)
         self.w_status = QComboBox()
-        self.w_status.addItem("仅看未掌握（优先攻克）", "unmastered")
-        self.w_status.addItem("全部核心词", "all")
-        self.w_status.addItem("已掌握词汇", "mastered")
-        self.w_status.currentIndexChanged.connect(self._render_word_table)
+        self.w_status.addItem("全部单词", "all")
+        self.w_status.addItem("只看还没背熟的", "unmastered")
+        self.w_status.addItem("已掌握", "mastered")
+        self.w_status.currentIndexChanged.connect(self._render_word_cards)
+        fbar.addWidget(self.w_search, 2)
+        fbar.addWidget(self.w_status, 1)
+        wl.addLayout(fbar)
 
-        wf.addWidget(self.w_search, 2)
-        wf.addWidget(self.w_mod, 1)
-        wf.addWidget(self.w_status, 1)
-        vbox.addLayout(wf)
+        w_scroll = QScrollArea()
+        w_scroll.setWidgetResizable(True)
+        w_scroll.setFrameShape(QFrame.NoFrame)
+        w_body = QWidget()
+        self.word_grid = QGridLayout(w_body)
+        self.word_grid.setSpacing(10)
+        w_scroll.setWidget(w_body)
+        wl.addWidget(w_scroll, 1)
+        tabs.addTab(w_tab, "📖 全部 PAT 高频核心词 (59词)")
 
-        self.word_table = QTableWidget(0, 6)
-        self.word_table.setHorizontalHeaderLabels(
-            ["核心英文术语", "中文精准释义", "真题频次", "考场代码映射与避坑提示", "典型真题 (点击做题)", "掌握状态 (点击切换)"]
-        )
-        self.word_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
-        self.word_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeToContents)
-        self.word_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeToContents)
-        self.word_table.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch)
-        self.word_table.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeToContents)
-        self.word_table.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeToContents)
-        self.word_table.verticalHeader().setVisible(False)
-        vbox.addWidget(self.word_table, 1)
+        # Sub-tab 2: 8 Fatal Sentence Patterns
+        s_tab = QWidget()
+        sl = QVBoxLayout(s_tab)
+        sl.setContentsMargins(14, 14, 14, 14)
+        self.sent_table = QTableWidget(0, 3)
+        self.sent_table.setHorizontalHeaderLabels(["考场高频英文原句 & 中文意思", "对应 Python 代码写法", "点击练真题"])
+        self.sent_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
+        self.sent_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
+        self.sent_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        self.sent_table.verticalHeader().setVisible(False)
+        sl.addWidget(self.sent_table, 1)
+        tabs.addTab(s_tab, "🚨 考场必背 8 大防丢分句式")
+
+        vbox.addWidget(tabs, 1)
         return page
 
-    def _render_word_table(self) -> None:
+    def _launch_random_word_batch(self) -> None:
+        mastered = set(self.engine.user_state.get("masteredWords", []))
+        unm = [dict(w, isMastered=False) for w in self.engine.all_words if w["word"] not in mastered][:6]
+        if not unm:
+            unm = [dict(w, isMastered=True) for w in self.engine.all_words[:6]]
+        dlg = WordTrainerDialog(self.engine, unm, None, self)
+        dlg.exec_()
+        self.refresh_all_views()
+
+    def _render_english_page(self) -> None:
+        p = self.plan
+        self.en_hero_lbl.setText(
+            f"<b style='font-size:16px;'>PAT 英语不用背四六级词典！全库每题平均仅 204 个词。</b><br/>"
+            f"<span style='color:#475569;'>当前已掌握 <b>{p['masteredWordsCount']} / {p['totalCoreWords']}</b> 个高频核心词 "
+            f"（审题准确度预估：<b>{p['englishEffectiveScore']} / 100</b>）</span>"
+        )
+        sents = self.engine.english_analysis["sentencePatterns"]
+        self.sent_table.setRowCount(len(sents))
+        for r, s in enumerate(sents):
+            self.sent_table.setItem(r, 0, QTableWidgetItem(f"{s['pattern']}\n→ {s['translation']}"))
+            self.sent_table.setItem(r, 1, QTableWidgetItem(s["codingMapping"]))
+            ex_id = s["exampleId"].split("/")[0].strip()
+            btn = QPushButton(f"练 {ex_id}")
+            btn.clicked.connect(lambda _, x=ex_id: self.open_problem_focused(x))
+            self.sent_table.setCellWidget(r, 2, btn)
+        self.sent_table.resizeRowsToContents()
+        self._render_word_cards()
+
+    def _render_word_cards(self) -> None:
+        while self.word_grid.count():
+            it = self.word_grid.takeAt(0)
+            if it.widget():
+                it.widget().deleteLater()
+
         kw = self.w_search.text().strip().lower()
-        mod_f = self.w_mod.currentData()
-        st_f = self.w_status.currentData()
+        st = self.w_status.currentData()
         mastered = set(self.engine.user_state.get("masteredWords", []))
 
-        rows = []
+        items = []
         for w in self.engine.all_words:
-            if mod_f != "all" and w["moduleName"] != mod_f:
-                continue
             is_m = w["word"] in mastered
-            if st_f == "unmastered" and is_m:
+            if st == "unmastered" and is_m:
                 continue
-            if st_f == "mastered" and not is_m:
+            if st == "mastered" and not is_m:
                 continue
             if kw and kw not in f"{w['word']} {w['meaningZh']} {w['examTip']}".lower():
                 continue
-            rows.append((w, is_m))
+            items.append((w, is_m))
 
-        self.word_table.setRowCount(len(rows))
-        for r_idx, (w, is_m) in enumerate(rows):
-            it_w = QTableWidgetItem(w["word"])
-            it_w.setFont(QFont("Consolas", 10, QFont.Bold))
-            it_w.setForeground(QColor("#15803d" if is_m else "#1d4ed8"))
-            self.word_table.setItem(r_idx, 0, it_w)
-            self.word_table.setItem(r_idx, 1, QTableWidgetItem(w["meaningZh"]))
-            self.word_table.setItem(r_idx, 2, QTableWidgetItem(f"{w['corpusCount']} 次"))
-            self.word_table.setItem(r_idx, 3, QTableWidgetItem(w["examTip"]))
+        for idx, (w, is_m) in enumerate(items):
+            card = QFrame()
+            card.setStyleSheet(
+                "background:#f0fdf4; border:1px solid #86efac; border-radius:10px;"
+                if is_m
+                else "background:#ffffff; border:1px solid #e2e8f0; border-radius:10px;"
+            )
+            cl = QVBoxLayout(card)
+            cl.setContentsMargins(12, 10, 12, 10)
+            top = QHBoxLayout()
+            w_lbl = QLabel(f"<b style='color:#1d4ed8;font-size:14.5px;'>{html.escape(w['word'])}</b>")
+            w_lbl.setStyleSheet("border:none;background:transparent;")
+            t_btn = QPushButton("✓ 已掌握" if is_m else "标记掌握")
+            t_btn.clicked.connect(lambda _, wk=w["word"]: self._toggle_word(wk))
+            top.addWidget(w_lbl)
+            top.addStretch(1)
+            top.addWidget(t_btn)
+            cl.addLayout(top)
 
-            ex_pids = w.get("exampleProblems", [])[:2]
-            if ex_pids:
-                ex_btn = QPushButton(" / ".join(ex_pids))
-                ex_btn.clicked.connect(lambda _, p=ex_pids[0]: self.jump_to_problem(p))
-                self.word_table.setCellWidget(r_idx, 4, ex_btn)
-            else:
-                self.word_table.setItem(r_idx, 4, QTableWidgetItem("—"))
+            m_lbl = QLabel(f"<b>{html.escape(w['meaningZh'])}</b>")
+            m_lbl.setWordWrap(True)
+            m_lbl.setStyleSheet("border:none;background:transparent;")
+            cl.addWidget(m_lbl)
 
-            m_btn = QPushButton("✓ 已掌握" if is_m else "标记已掌握")
-            if is_m:
-                m_btn.setObjectName("SuccessBtn")
-            m_btn.clicked.connect(lambda _, word=w["word"]: self._toggle_word_from_table(word))
-            self.word_table.setCellWidget(r_idx, 5, m_btn)
+            tip = QLabel(f"💡 {html.escape(w['examTip'])}")
+            tip.setWordWrap(True)
+            tip.setStyleSheet("color:#475569; font-size:12px; border:none; background:transparent;")
+            cl.addWidget(tip)
+            self.word_grid.addWidget(card, idx // 3, idx % 3)
 
-    def _toggle_word_from_table(self, word: str) -> None:
+    def _toggle_word(self, word: str) -> None:
         self.engine.toggle_word_mastered(word)
-        self.hud.refresh_card()
-        self.refresh_all()
+        self.refresh_all_views()
 
-    # ================= Page 4: 12 Algo Modules & 12 Python 3 Templates =================
-    def _create_algo_page(self) -> QWidget:
+    # =========================================================================
+    # PAGE 3: 🗺️ 全程路线与设置 (17-Day Overview / 12 Templates / Quiz / Settings)
+    # =========================================================================
+    def _create_roadmap_page(self) -> QWidget:
         page = QWidget()
         vbox = QVBoxLayout(page)
-        vbox.setContentsMargins(18, 14, 18, 16)
-        vbox.setSpacing(12)
+        vbox.setContentsMargins(24, 20, 24, 20)
 
-        cats = self.engine.algo_analysis["categories"]
-        self.algo_table = QTableWidget(len(cats), 5)
-        self.algo_table.setHorizontalHeaderLabels(
-            ["算法与数据结构模块", "主考点题量与占比", "分值分布与官方通过率", "Python 3 适性分布", "最高优先级必刷真题"]
+        tabs = QTabWidget()
+
+        # Sub-tab 1: 17-Day Full Schedule Table
+        sched_tab = QWidget()
+        sl = QVBoxLayout(sched_tab)
+        sl.setContentsMargins(14, 14, 14, 14)
+        self.diag_summary_lbl = QLabel("")
+        self.diag_summary_lbl.setWordWrap(True)
+        self.diag_summary_lbl.setStyleSheet(
+            "background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; padding:12px; margin-bottom:6px;"
         )
-        self.algo_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
-        self.algo_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeToContents)
-        self.algo_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeToContents)
-        self.algo_table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeToContents)
-        self.algo_table.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeToContents)
-        self.algo_table.verticalHeader().setVisible(False)
-        for i, c in enumerate(cats):
-            self.algo_table.setItem(i, 0, QTableWidgetItem(f"{c['category']}"))
-            self.algo_table.setItem(
-                i, 1, QTableWidgetItem(f"{c['primaryCount']} 题 ({c['sharePercent']}%) · 含交叉 {c['totalInvolvedCount']} 题")
-            )
-            sb = c["scoreBreakdown"]
-            self.algo_table.setItem(
-                i, 2, QTableWidgetItem(f"20分:{sb['20']} / 25分:{sb['25']} / 30分:{sb['30']} (通过率{c['avgPassRate']*100:.1f}%)")
-            )
-            pb = c["pythonBreakdown"]
-            self.algo_table.setItem(
-                i, 3, QTableWidgetItem(f"降维:{pb['advantage']} | 快读:{pb['fast_io']} | 卡常:{pb['tight_limit']}")
-            )
-            must_ids = c.get("mustPracticeIds", [])[:3]
-            btn = QPushButton("▶ " + " / ".join(must_ids))
-            if must_ids:
-                btn.clicked.connect(lambda _, p=must_ids[0]: self.jump_to_problem(p))
-            self.algo_table.setCellWidget(i, 4, btn)
-        vbox.addWidget(self.algo_table, 2)
+        sl.addWidget(self.diag_summary_lbl)
 
-        # Template Viewer
-        tpl_card = QFrame()
-        tpl_card.setProperty("class", "Card")
-        tl = QVBoxLayout(tpl_card)
-        tl.setContentsMargins(12, 10, 12, 10)
-        top_t = QHBoxLayout()
-        top_t.addWidget(QLabel("<b>12 套 PAT 甲级 Python 3 考场即用防坑模板库：</b>"))
-        self.tpl_selector = QComboBox()
+        self.sched_table = QTableWidget(0, 4)
+        self.sched_table.setHorizontalHeaderLabels(["天数 / 日期", "阶段", "重点突破模块", "当日安排真题（点击可跳转）"])
+        self.sched_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        self.sched_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        self.sched_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.Stretch)
+        self.sched_table.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch)
+        self.sched_table.verticalHeader().setVisible(False)
+        sl.addWidget(self.sched_table, 1)
+        tabs.addTab(sched_tab, "📅 17 天完整冲刺总表")
+
+        # Sub-tab 2: 12 Python Templates
+        tpl_scroll = QScrollArea()
+        tpl_scroll.setWidgetResizable(True)
+        tpl_scroll.setFrameShape(QFrame.NoFrame)
+        tpl_container = QWidget()
+        self.tpl_vbox = QVBoxLayout(tpl_container)
+        self.tpl_vbox.setContentsMargins(14, 14, 14, 14)
+        self.tpl_vbox.setSpacing(12)
         for t in self.engine.algo_analysis["pythonTemplates"]:
-            self.tpl_selector.addItem(f"{t['title']} — {t['whenToUse']}", t["id"])
-        self.tpl_selector.currentIndexChanged.connect(self._render_selected_template)
-        top_t.addWidget(self.tpl_selector, 1)
-        copy_btn = QPushButton("📋 复制当前模板代码")
-        copy_btn.setObjectName("PrimaryBtn")
-        copy_btn.clicked.connect(self._copy_selected_template)
-        top_t.addWidget(copy_btn)
-        tl.addLayout(top_t)
+            tc = QFrame()
+            tc.setProperty("class", "Card")
+            tl = QVBoxLayout(tc)
+            tl.setContentsMargins(16, 12, 16, 12)
+            th = QHBoxLayout()
+            th.addWidget(QLabel(f"<b>{html.escape(t['title'])}</b>"))
+            th.addStretch(1)
+            cp = QPushButton("📋 复制代码")
+            cp.clicked.connect(lambda _, code=t["code"]: QApplication.clipboard().setText(code))
+            th.addWidget(cp)
+            tl.addLayout(th)
+            tl.addWidget(QLabel(f"<span style='color:#475569;'>适用：{html.escape(t['whenToUse'])}</span>"))
+            cb = QTextBrowser()
+            cb.setMaximumHeight(180)
+            cb.setHtml(f"<pre style='background:#0f172a;color:#e2e8f0;padding:10px;border-radius:8px;margin:0;'>{html.escape(t['code'])}</pre>")
+            tl.addWidget(cb)
+            self.tpl_vbox.addWidget(tc)
+        tpl_scroll.setWidget(tpl_container)
+        tabs.addTab(tpl_scroll, "🧩 12 套 Python 考场模板大全")
 
-        self.tpl_code_view = PythonCodeEditor()
-        self.tpl_code_view.setReadOnly(True)
-        tl.addWidget(self.tpl_code_view, 1)
-        vbox.addWidget(tpl_card, 3)
+        # Sub-tab 3: Settings
+        cfg_tab = QWidget()
+        cfgl = QVBoxLayout(cfg_tab)
+        cfgl.setContentsMargins(24, 24, 24, 24)
+        cfg_card = QFrame()
+        cfg_card.setProperty("class", "Card")
+        cfg_card.setMaximumWidth(560)
+        form = QFormLayout(cfg_card)
+        form.setContentsMargins(24, 22, 24, 22)
+        form.setSpacing(14)
 
-        self._render_selected_template()
+        self.cfg_date = QDateEdit()
+        self.cfg_date.setCalendarPopup(True)
+        self.cfg_date.setDisplayFormat("yyyy-MM-dd")
+
+        self.cfg_hours = QDoubleSpinBox()
+        self.cfg_hours.setRange(1.0, 14.0)
+        self.cfg_hours.setSingleStep(0.5)
+        self.cfg_hours.setSuffix(" 小时 / 天")
+
+        self.cfg_target = QComboBox()
+        self.cfg_target.addItem("85 分（华为 / 阿里优录线）", 85)
+        self.cfg_target.addItem("92+ 分（微软 / 浙大 Top 30 黄金线）", 92)
+        self.cfg_target.addItem("100 满分（腾讯 / Google 直通线）", 100)
+
+        self.cfg_blocker = QComboBox()
+        self.cfg_blocker.addItem("优先突破：英语快速读题 (20→85+)", "english_slow")
+        self.cfg_blocker.addItem("优先突破：静态链表与 Python 防超时", "python_tle")
+        self.cfg_blocker.addItem("优先突破：二叉树 / BST / AVL 建树", "tree_recursion")
+        self.cfg_blocker.addItem("优先突破：图论最短路与连通判定", "graph_dijkstra")
+        self.cfg_blocker.addItem("全模块按默认高性价比顺序推进", "none")
+
+        save_btn = QPushButton("保存设置并更新今日任务")
+        save_btn.setObjectName("PrimaryBtn")
+        save_btn.clicked.connect(self._save_plan_settings)
+
+        form.addRow("目标考试日期：", self.cfg_date)
+        form.addRow("每天投入时间：", self.cfg_hours)
+        form.addRow("目标冲刺分数：", self.cfg_target)
+        form.addRow("优先补齐短板：", self.cfg_blocker)
+        form.addRow("", save_btn)
+        cfgl.addWidget(cfg_card)
+        cfgl.addStretch(1)
+        tabs.addTab(cfg_tab, "⚙️ 计划参数设置")
+
+        # Sub-tab 4: Re-take Diagnostic Quiz
+        diag_scroll = QScrollArea()
+        diag_scroll.setWidgetResizable(True)
+        diag_scroll.setFrameShape(QFrame.NoFrame)
+        diag_container = QWidget()
+        self.diag_vbox = QVBoxLayout(diag_container)
+        self.diag_vbox.setContentsMargins(14, 14, 14, 14)
+        self.diag_vbox.setSpacing(12)
+        self.quiz_groups: Dict[str, QButtonGroup] = {}
+        diag_scroll.setWidget(diag_container)
+        tabs.addTab(diag_scroll, "🩺 重新做摸底测试 (10题)")
+
+        vbox.addWidget(tabs, 1)
         return page
 
-    def _render_selected_template(self) -> None:
-        tid = self.tpl_selector.currentData()
-        tpl = self.engine.template_map.get(tid)
-        if tpl:
-            header = "# " + "\n# ".join(tpl.get("pitfalls", [])) + "\n\n"
-            self.tpl_code_view.setPlainText(header + tpl["code"])
+    def _render_roadmap_page(self) -> None:
+        us = self.engine.user_state
+        p = self.plan
+        di = p.get("diagnosticInsights", {})
+        if di.get("hasDiagnostic"):
+            self.diag_summary_lbl.setText(
+                f"<b>🩺 你的摸底档案（PAT 英语 {di['englishScore']}/100 · 算法与 Python3 {di['algoScore']}/100）</b><br/>"
+                f"• <b>需优先补齐的 2 块算法拼图：</b><span style='color:#b45309;font-weight:700;'>{'、'.join(di['algoGaps']) or '无'}</span><br/>"
+                f"• <b>最高提分点（英语审题词与句式）：</b><span style='color:#1d4ed8;font-weight:700;'>{'、'.join(di['englishGaps']) or '已达标'}</span>"
+            )
 
-    def _copy_selected_template(self) -> None:
-        tid = self.tpl_selector.currentData()
-        tpl = self.engine.template_map.get(tid)
-        if tpl:
-            QApplication.clipboard().setText(tpl["code"])
-            QMessageBox.information(self, "复制成功", f"已复制「{tpl['title']}」到系统剪贴板！")
+        sched = p["schedule"]
+        ac_set = {pid for pid, r in us.get("problemRecords", {}).items() if r.get("status") == "ac_python"}
+        self.sched_table.setRowCount(len(sched))
+        for r, day in enumerate(sched):
+            self.sched_table.setItem(r, 0, QTableWidgetItem(f"Day {day['dayIndex']:02d} ({day['date'][5:]})"))
+            self.sched_table.setItem(r, 1, QTableWidgetItem(day["phase"]))
+            self.sched_table.setItem(r, 2, QTableWidgetItem(day["algoFocus"]))
+            cell = QWidget()
+            cl = QHBoxLayout(cell)
+            cl.setContentsMargins(4, 2, 4, 2)
+            cl.setSpacing(4)
+            for pid in day["problemIds"]:
+                done = pid in ac_set
+                pb = QPushButton(f"{'✓ ' if done else ''}{pid}")
+                pb.setStyleSheet(
+                    "padding:3px 8px; font-size:12px;"
+                    + ("background:#dcfce7;color:#15803d;border-color:#86efac;" if done else "")
+                )
+                pb.clicked.connect(lambda _, x=pid: self.open_problem_focused(x))
+                cl.addWidget(pb)
+            cl.addStretch(1)
+            self.sched_table.setCellWidget(r, 3, cell)
+        self.sched_table.resizeRowsToContents()
 
-    # ================= Page 5: Diagnostic Placement Exam =================
-    def _create_diag_page(self) -> QWidget:
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.NoFrame)
+        # Sync settings widgets
+        qd = QDate.fromString(p["examDate"], "yyyy-MM-dd")
+        if qd.isValid():
+            self.cfg_date.setDate(qd)
+        self.cfg_hours.setValue(float(p["dailyHours"]))
+        t_idx = self.cfg_target.findData(int(us.get("targetScore", 92)))
+        if t_idx >= 0:
+            self.cfg_target.setCurrentIndex(t_idx)
+        b_idx = self.cfg_blocker.findData(us.get("activeBlocker", "english_slow"))
+        if b_idx >= 0:
+            self.cfg_blocker.setCurrentIndex(b_idx)
 
-        wrap = QWidget()
-        vbox = QVBoxLayout(wrap)
-        vbox.setContentsMargins(20, 16, 20, 24)
-        vbox.setSpacing(12)
+        self._render_diag_questions()
 
-        intro = QFrame()
-        intro.setProperty("class", "AccentCard")
-        il = QHBoxLayout(intro)
-        il.setContentsMargins(14, 10, 14, 10)
-        self.diag_top_lbl = QLabel("")
-        self.diag_top_lbl.setWordWrap(True)
-        il.addWidget(self.diag_top_lbl, 1)
-        submit_btn = QPushButton("提交重测并校准计划")
-        submit_btn.setObjectName("PrimaryBtn")
-        submit_btn.clicked.connect(self._submit_diag_exam)
-        il.addWidget(submit_btn)
-        vbox.addWidget(intro)
+    def _save_plan_settings(self) -> None:
+        self.engine.update_plan_settings(
+            exam_date=self.cfg_date.date().toString("yyyy-MM-dd"),
+            daily_hours=self.cfg_hours.value(),
+            target_score=int(self.cfg_target.currentData()),
+            active_blocker=str(self.cfg_blocker.currentData()),
+        )
+        self.refresh_all_views()
+        self.switch_page(0)
 
-        self.quiz_groups: Dict[str, QButtonGroup] = {}
-        self.quiz_exp_labels: Dict[str, QLabel] = {}
-        saved_ans = (self.engine.user_state.get("diagnosticResult") or {}).get("answers", {})
+    def _render_diag_questions(self) -> None:
+        while self.diag_vbox.count():
+            it = self.diag_vbox.takeAt(0)
+            if it.widget():
+                it.widget().deleteLater()
+        self.quiz_groups.clear()
+
+        res = self.engine.user_state.get("diagnosticResult") or {}
+        saved_ans = res.get("answers", {})
 
         for idx, q in enumerate(self.engine.diagnostic["questions"]):
-            q_card = QFrame()
-            q_card.setProperty("class", "Card")
-            ql = QVBoxLayout(q_card)
-            ql.setContentsMargins(14, 12, 14, 12)
-            ql.setSpacing(6)
-
-            dim_txt = "Part A · PAT 英语审题排雷" if q["dimension"] == "english" else "Part B · 算法与 Python3 实战"
-            ql.addWidget(QLabel(f"<b>第 {idx + 1} / 10 题 · {dim_txt}（{html.escape(q['subSkill'])}）</b>"))
-            p_lbl = QLabel(q["prompt"])
-            p_lbl.setWordWrap(True)
-            p_lbl.setStyleSheet("background:#f8fafc;padding:8px;border-radius:6px;font-family:Consolas,'Microsoft YaHei UI';")
-            ql.addWidget(p_lbl)
-
-            grp = QButtonGroup(self)
+            qc = QFrame()
+            qc.setProperty("class", "Card")
+            ql = QVBoxLayout(qc)
+            ql.setContentsMargins(16, 12, 16, 12)
+            ql.addWidget(QLabel(f"<b>第 {idx + 1}/10 题 · {html.escape(q['subSkill'])}</b>"))
+            pr = QLabel(q["prompt"])
+            pr.setWordWrap(True)
+            ql.addWidget(pr)
+            grp = QButtonGroup(qc)
+            self.quiz_groups[q["id"]] = grp
+            picked = saved_ans.get(q["id"])
             for oi, opt in enumerate(q["options"]):
                 rb = QRadioButton(opt)
-                if str(saved_ans.get(q["id"])) == str(oi):
+                if picked is not None and int(picked) == oi:
                     rb.setChecked(True)
                 grp.addButton(rb, oi)
                 ql.addWidget(rb)
-            self.quiz_groups[q["id"]] = grp
+            self.diag_vbox.addWidget(qc)
 
-            exp_lbl = QLabel("")
-            exp_lbl.setWordWrap(True)
-            ql.addWidget(exp_lbl)
-            self.quiz_exp_labels[q["id"]] = exp_lbl
+        sub_btn = QPushButton("重新提交摸底并更新计划")
+        sub_btn.setObjectName("PrimaryBtn")
+        sub_btn.clicked.connect(self._submit_diagnostic_quiz)
+        self.diag_vbox.addWidget(sub_btn)
 
-            vbox.addWidget(q_card)
-
-        scroll.setWidget(wrap)
-        return scroll
-
-    def _submit_diag_exam(self) -> None:
+    def _submit_diagnostic_quiz(self) -> None:
         answers: Dict[str, int] = {}
         for qid, grp in self.quiz_groups.items():
             cid = grp.checkedId()
             if cid < 0:
-                QMessageBox.warning(self, "尚有未作答题目", "请先完成全部 10 道摸底诊断题再提交！")
+                QMessageBox.warning(self, "还有未选题目", "请先选完 10 道摸底题再提交！")
                 return
             answers[qid] = cid
         self.engine.submit_diagnostic(answers)
-        self.refresh_all()
-        QMessageBox.information(
-            self,
-            "摸底诊断已更新",
-            f"最新摸底得分：英语 {self.engine.user_state['diagnosticResult']['englishScore']} / 100 · "
-            f"算法与Py3 {self.engine.user_state['diagnosticResult']['algoScore']} / 100。\n"
-            f"你的每日动态冲刺课表已完成重新校准！",
-        )
+        self.refresh_all_views()
+        self.switch_page(0)
 
-    def _render_diag_feedback(self) -> None:
-        res = self.engine.user_state.get("diagnosticResult")
-        if not res:
+    # =========================================================================
+    # Companion Floating HUD, Check-in & System Tray
+    # =========================================================================
+    def open_checkin_dialog(self) -> None:
+        dlg = CheckinDialog(self.engine, self)
+        if dlg.exec_() == QDialog.Accepted:
+            self.refresh_all_views()
+            self.switch_page(0)
+
+    def toggle_floating_hud(self) -> None:
+        if self.hud is None:
+            self.hud = FloatingStudyHud(self.engine)
+            self.hud.wordToggled.connect(self.refresh_all_views)
+        if self.hud.isVisible():
+            self.hud.hide()
+        else:
+            screen = QApplication.primaryScreen().availableGeometry()
+            self.hud.move(screen.right() - self.hud.width() - 28, screen.top() + 60)
+            self.hud.show()
+            self.hud.raise_()
+
+    def _setup_tray(self) -> None:
+        if not QSystemTrayIcon.isSystemTrayAvailable():
             return
-        self.diag_top_lbl.setText(
-            f"<b>当前摸底档案：{html.escape(res['tierLabel'])}</b><br/>"
-            f"PAT 英语规范审题力：<b>{res['englishScore']} / 100</b> &nbsp;|&nbsp; "
-            f"算法与 Python 3 考场实战力：<b>{res['algoScore']} / 100</b>（阶段性训练后可随时重测验收）"
+        ico_path = ROOT_DIR / "assets" / "app.ico"
+        icon = QIcon(str(ico_path)) if ico_path.exists() else self.style().standardIcon(self.style().SP_ComputerIcon)
+        self.tray = QSystemTrayIcon(icon, self)
+        self.tray.setToolTip("PAT 甲级冲刺教练")
+        menu = QMenu()
+        act_open = QAction("打开今日 3 步任务", self)
+        act_open.triggered.connect(lambda: (self.showNormal(), self.raise_(), self.activateWindow(), self.switch_page(0)))
+        act_hud = QAction("开启/隐藏桌面计时浮窗", self)
+        act_hud.triggered.connect(self.toggle_floating_hud)
+        act_quit = QAction("退出程序", self)
+        act_quit.triggered.connect(QApplication.instance().quit)
+        menu.addAction(act_open)
+        menu.addAction(act_hud)
+        menu.addSeparator()
+        menu.addAction(act_quit)
+        self.tray.setContextMenu(menu)
+        self.tray.activated.connect(
+            lambda reason: (self.showNormal(), self.raise_(), self.activateWindow())
+            if reason == QSystemTrayIcon.DoubleClick
+            else None
         )
-        detail_map = {d["id"]: d for d in res.get("details", [])}
-        for q in self.engine.diagnostic["questions"]:
-            d = detail_map.get(q["id"])
-            lbl = self.quiz_exp_labels[q["id"]]
-            if not d:
-                lbl.hide()
-                continue
-            lbl.show()
-            ans_letter = ["A", "B", "C", "D"][q["answerIndex"]]
-            if d["correct"]:
-                lbl.setStyleSheet("background:#dcfce7;color:#15803d;padding:6px 10px;border-radius:6px;")
-                lbl.setText(f"✅ 作答正确（{ans_letter}）：{q['explanation']}")
-            else:
-                lbl.setStyleSheet("background:#fef3c7;color:#b45309;padding:6px 10px;border-radius:6px;")
-                lbl.setText(f"❌ 标准答案 {ans_letter}：{q['explanation']}")
+        self.tray.show()
 
-    # ================= Global Refresh =================
-    def refresh_all(self, keep_editor: bool = False) -> None:
-        plan = self.engine.build_adaptive_plan()
-        self.sb_countdown.setText(f"距冬考 {plan['daysLeft']} 天 ({plan['examDate']})")
-        self.sb_score.setText(f"预期考分：{plan['currentPredictedScore']} → {plan['examDayPredictedScore']} 分")
-        self.sb_progress.setText(
-            f"已AC：{plan['acCount']}/179 题  |  核心词：{plan['masteredWordsCount']}/{plan['totalCoreWords']}"
-        )
-
-        self._render_plan_page(plan)
-        if not keep_editor:
-            self._refresh_problem_list()
-        self._render_word_table()
-        self._render_diag_feedback()
+    def closeEvent(self, event) -> None:  # noqa: N802
+        if self.tray and self.tray.isVisible():
+            self.hide()
+            event.ignore()
+        else:
+            event.accept()
