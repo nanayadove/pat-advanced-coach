@@ -1,0 +1,15 @@
+# Ignore bulky temporary raw crawler caches & zip extractions (processed 179-problem JSON corpus is committed!)
+data/raw_pintia/
+data/raw_repos/
+
+# Keep personal local progress / draft code out of public Git repo
+data/user_progress.json
+
+# Node / OS / Editor / Python cache artifacts
+node_modules/
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+*.tmp
+*.log

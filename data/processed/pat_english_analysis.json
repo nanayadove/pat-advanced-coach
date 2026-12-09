@@ -1,0 +1,766 @@
+{
+  "corpusStats": {
+    "totalProblems": 179,
+    "totalEnglishWords": 36567,
+    "avgWordsPerProblem": 204,
+    "examTotalWords4Problems": 817,
+    "targetReadingMinutesAll4": 18,
+    "requiredWpm": 110,
+    "insight": "全套 179 道甲级真题共 36,567 个英文单词，平均每题仅 204 词，整场 4 道题合计约 817 词（相当于大学英语四级 2.5 篇阅读的长度，且句式高度模板化）。PAT 英语根本不需要背六级/考研生僻文学词汇——掌握下面提炼的 5 大类 59 个核心高频词与 8 大生死规范句式，就能把 4 题总读题时间压进 15~18 分钟内！"
+  },
+  "lexiconModules": [
+    {
+      "module": "输入输出与格式铁律词（读错直接 0 分/扣分）",
+      "count": 16,
+      "words": [
+        {
+          "word": "specification",
+          "meaningZh": "规范说明（Input/Output Specification）",
+          "examTip": "盯紧其中的格式、小数位数、无解输出词！",
+          "corpusCount": 358,
+          "exampleProblems": [
+            "1001",
+            "1002",
+            "1003",
+            "1004",
+            "1005"
+          ]
+        },
+        {
+          "word": "respectively",
+          "meaningZh": "分别地、依次对应地",
+          "examTip": "如 N and M ... respectively，严格按顺序对应变量，切勿把 N、M 读反！",
+          "corpusCount": 45,
+          "exampleProblems": [
+            "1002",
+            "1003",
+            "1009",
+            "1012",
+            "1013"
+          ]
+        },
+        {
+          "word": "guaranteed",
+          "meaningZh": "题目保证（It is guaranteed that...）",
+          "examTip": "极其重要！看到 guaranteed distinct / no cycle / in int range 代表无需考虑该边界，直接省掉冗余特判！",
+          "corpusCount": 68,
+          "exampleProblems": [
+            "1003",
+            "1006",
+            "1016",
+            "1026",
+            "1029"
+          ]
+        },
+        {
+          "word": "distinct",
+          "meaningZh": "互不相同的、无重复的",
+          "examTip": "二叉树建树看到 distinct integers 才能直接用值作 dict 的 key（pos[val]）！",
+          "corpusCount": 48,
+          "exampleProblems": [
+            "1011",
+            "1020",
+            "1022",
+            "1028",
+            "1036"
+          ]
+        },
+        {
+          "word": "separated",
+          "meaningZh": "由……分隔（separated by a space）",
+          "examTip": "PAT 铁律：行末绝不允许有多余空格（no extra space at the end of a line）！",
+          "corpusCount": 132,
+          "exampleProblems": [
+            "1001",
+            "1003",
+            "1004",
+            "1006",
+            "1007"
+          ]
+        },
+        {
+          "word": "occupies",
+          "meaningZh": "占据（each occupies a line）",
+          "examTip": "提示输入/输出是按每行一条还是单行空格分隔。",
+          "corpusCount": 27,
+          "exampleProblems": [
+            "1002",
+            "1005",
+            "1007",
+            "1009",
+            "1010"
+          ]
+        },
+        {
+          "word": "tie",
+          "meaningZh": "平局、并列（In case of a tie...）",
+          "examTip": "第二/第三标尺的灵魂词！紧跟其后的就是破平局优先级（如 smallest ID / lexicographically）。",
+          "corpusCount": 12,
+          "exampleProblems": [
+            "1011",
+            "1062",
+            "1075",
+            "1103",
+            "1114"
+          ]
+        },
+        {
+          "word": "unique",
+          "meaningZh": "唯一的（if the solution is not unique）",
+          "examTip": "紧跟在 not unique 后面的半句就是多解取舍规则，漏看必丢最后一个测试点！",
+          "corpusCount": 55,
+          "exampleProblems": [
+            "1007",
+            "1010",
+            "1018",
+            "1021",
+            "1022"
+          ]
+        },
+        {
+          "word": "ascending",
+          "meaningZh": "升序的（从小到大）",
+          "examTip": "对应 Python sort() 默认升序；注意看是否严格递增。",
+          "corpusCount": 14,
+          "exampleProblems": [
+            "1089",
+            "1095",
+            "1098",
+            "1114",
+            "1126"
+          ]
+        },
+        {
+          "word": "descending",
+          "meaningZh": "降序的（从大到小）",
+          "examTip": "对应 Python sort(reverse=True) 或 key 中取负号 -score。",
+          "corpusCount": 2,
+          "exampleProblems": [
+            "1114",
+            "1137"
+          ]
+        },
+        {
+          "word": "non-decreasing",
+          "meaningZh": "非递减的（a[i] <= a[i+1]，允许相等！）",
+          "examTip": "高频陷阱！non-decreasing 是 <=，increasing 是严格 <！",
+          "corpusCount": 8,
+          "exampleProblems": [
+            "1028",
+            "1055",
+            "1069",
+            "1075",
+            "1139"
+          ]
+        },
+        {
+          "word": "non-increasing",
+          "meaningZh": "非递增的（a[i] >= a[i+1]，允许相等！）",
+          "examTip": "常见于堆路径、链表或序列单调性判定。",
+          "corpusCount": 16,
+          "exampleProblems": [
+            "1053",
+            "1055",
+            "1062",
+            "1069",
+            "1083"
+          ]
+        },
+        {
+          "word": "lexicographically",
+          "meaningZh": "按字典序（alphabetically 同义）",
+          "examTip": "注意：字符串字典序 '10' < '2'，而数值序列字典序 (2,) < (10,)！看清比较对象！",
+          "corpusCount": 1,
+          "exampleProblems": [
+            "1071"
+          ]
+        },
+        {
+          "word": "rounded",
+          "meaningZh": "四舍五入（rounded to 2 decimal places / integer）",
+          "examTip": "Python 严禁用 round()！必须加 + 0.5（或 + 1e-8 防浮点误差）四舍五入！",
+          "corpusCount": 4,
+          "exampleProblems": [
+            "1026",
+            "1109",
+            "1125",
+            "1137"
+          ]
+        },
+        {
+          "word": "leading",
+          "meaningZh": "前导的（leading zeroes，如 00023）",
+          "examTip": "5位静态链表地址必须补前导零 %05d；而普通整数或多项式输出通常要求去掉前导零。",
+          "corpusCount": 2,
+          "exampleProblems": [
+            "1152"
+          ]
+        },
+        {
+          "word": "case-insensitive",
+          "meaningZh": "大小写不敏感的（忽略大小写）",
+          "examTip": "读入后立刻统一 .lower() 处理（如 1071 Speech Patterns）。",
+          "corpusCount": 506,
+          "exampleProblems": []
+        }
+      ]
+    },
+    {
+      "module": "树、堆与层次结构核心词",
+      "count": 14,
+      "words": [
+        {
+          "word": "traversal",
+          "meaningZh": "遍历（tree traversal sequence）",
+          "examTip": "常搭配 inorder / preorder / postorder / level-order 出现。",
+          "corpusCount": 38,
+          "exampleProblems": [
+            "1020",
+            "1043",
+            "1064",
+            "1086",
+            "1099"
+          ]
+        },
+        {
+          "word": "inorder",
+          "meaningZh": "中序遍历（左 → 根 → 右）",
+          "examTip": "BST 和笛卡尔树（Cartesian Tree）的中序遍历必然是原有序/原序列！",
+          "corpusCount": 17,
+          "exampleProblems": [
+            "1020",
+            "1086",
+            "1119",
+            "1127",
+            "1138"
+          ]
+        },
+        {
+          "word": "preorder",
+          "meaningZh": "前序/先序遍历（根 → 左 → 右）",
+          "examTip": "pre[0] 必为当前子树根节点。",
+          "corpusCount": 13,
+          "exampleProblems": [
+            "1043",
+            "1119",
+            "1135",
+            "1138",
+            "1143"
+          ]
+        },
+        {
+          "word": "postorder",
+          "meaningZh": "后序遍历（左 → 右 → 根）",
+          "examTip": "post[-1] 必为当前子树根节点。",
+          "corpusCount": 16,
+          "exampleProblems": [
+            "1020",
+            "1043",
+            "1086",
+            "1119",
+            "1127"
+          ]
+        },
+        {
+          "word": "level-order",
+          "meaningZh": "层序遍历（广度优先逐层从左到右）",
+          "examTip": "在 Python 中固定用 collections.deque 实现 BFS。",
+          "corpusCount": 6,
+          "exampleProblems": [
+            "1102",
+            "1123",
+            "1127",
+            "1167"
+          ]
+        },
+        {
+          "word": "ancestor",
+          "meaningZh": "祖先节点（lowest common ancestor = LCA）",
+          "examTip": "注意 PAT 定义：节点本身也可以是自己的祖先（U is an ancestor of V）！",
+          "corpusCount": 4,
+          "exampleProblems": [
+            "1143",
+            "1151"
+          ]
+        },
+        {
+          "word": "descendant",
+          "meaningZh": "后代/子孙节点",
+          "examTip": "计算某代人数（pedigree tree）常考每层节点数最大值。",
+          "corpusCount": 3,
+          "exampleProblems": [
+            "1143",
+            "1151",
+            "1135"
+          ]
+        },
+        {
+          "word": "leaf",
+          "meaningZh": "叶节点（复数 leaves：没有子节点的节点）",
+          "examTip": "注意 root 若孤立无孩子，它同时也是 leaf！",
+          "corpusCount": 9,
+          "exampleProblems": [
+            "1004",
+            "1053",
+            "1135",
+            "1155",
+            "1159"
+          ]
+        },
+        {
+          "word": "sibling",
+          "meaningZh": "兄弟节点（siblings：拥有同一个父节点）",
+          "examTip": "1159 树结构英文陈述判断必考：parent[a] == parent[b] and a != b。",
+          "corpusCount": 1,
+          "exampleProblems": [
+            "1159"
+          ]
+        },
+        {
+          "word": "internal",
+          "meaningZh": "内部节点（internal node / non-leaf node）",
+          "examTip": "至少有一个孩子的节点。",
+          "corpusCount": 4,
+          "exampleProblems": [
+            "1171"
+          ]
+        },
+        {
+          "word": "complete",
+          "meaningZh": "完全的（complete binary tree 完全二叉树）",
+          "examTip": "可用 1..N 连续数组表示，i 的孩子必为 2i 和 2i+1，层序遍历遇空洞后再有节点即非完全！",
+          "corpusCount": 13,
+          "exampleProblems": [
+            "1064",
+            "1110",
+            "1123",
+            "1147",
+            "1155"
+          ]
+        },
+        {
+          "word": "full",
+          "meaningZh": "满/完满（PAT 1159 中 full tree 指每个节点 0 或 2 个孩子）",
+          "examTip": "注意区分国外教材 full binary tree（度为0或2）与国内完美二叉树，PAT 题面会给明确定义！",
+          "corpusCount": 6,
+          "exampleProblems": [
+            "1014",
+            "1018",
+            "1075",
+            "1124",
+            "1159"
+          ]
+        },
+        {
+          "word": "self-balancing",
+          "meaningZh": "自平衡的（AVL tree）",
+          "examTip": "任意节点左右子树高度差绝对值不超过 1。",
+          "corpusCount": 2,
+          "exampleProblems": [
+            "1066",
+            "1123"
+          ]
+        },
+        {
+          "word": "heap",
+          "meaningZh": "堆（max-heap 大顶堆 / min-heap 小顶堆）",
+          "examTip": "完全二叉树 + 父子键值单调关系。",
+          "corpusCount": 32,
+          "exampleProblems": [
+            "1098",
+            "1147",
+            "1155"
+          ]
+        }
+      ]
+    },
+    {
+      "module": "图论、网络与性质判定词",
+      "count": 10,
+      "words": [
+        {
+          "word": "vertex",
+          "meaningZh": "顶点（复数 vertices，常与 node 混用）",
+          "examTip": "先看顶点编号是 0 ~ N-1 还是 1 ~ N，还是 3~4 位字符串编号（如城市名 ROM）！",
+          "corpusCount": 53,
+          "exampleProblems": [
+            "1018",
+            "1122",
+            "1126",
+            "1134",
+            "1142"
+          ]
+        },
+        {
+          "word": "edge",
+          "meaningZh": "边（undirected 无向边 / directed 有向边）",
+          "examTip": "无向边务必双向建边 adj[u].append(v); adj[v].append(u)！",
+          "corpusCount": 27,
+          "exampleProblems": [
+            "1018",
+            "1053",
+            "1122",
+            "1126",
+            "1134"
+          ]
+        },
+        {
+          "word": "adjacent",
+          "meaningZh": "相邻的（sharing a common edge / neighboring）",
+          "examTip": "顶点着色（coloring）与极大团（clique）核心条件。",
+          "corpusCount": 9,
+          "exampleProblems": [
+            "1021",
+            "1052",
+            "1089",
+            "1101",
+            "1102"
+          ]
+        },
+        {
+          "word": "connected",
+          "meaningZh": "连通的（connected components 连通分量）",
+          "examTip": "问需要修几条路使全图连通（1013）：答案等于 连通分量数 - 1！",
+          "corpusCount": 11,
+          "exampleProblems": [
+            "1003",
+            "1013",
+            "1021",
+            "1091",
+            "1126"
+          ]
+        },
+        {
+          "word": "cycle",
+          "meaningZh": "环 / 回路（simple cycle 简单回路）",
+          "examTip": "1150 TSP 区分 TS simple cycle（无重复中间点）与 TS cycle（中途绕弯重复访问）。",
+          "corpusCount": 21,
+          "exampleProblems": [
+            "1150",
+            "1046",
+            "1052",
+            "1079",
+            "1090"
+          ]
+        },
+        {
+          "word": "acyclic",
+          "meaningZh": "无环的（DAG = directed acyclic graph）",
+          "examTip": "拓扑排序判环（入度为 0 剥离点数 == N 则无环）。",
+          "corpusCount": 1,
+          "exampleProblems": [
+            "1021"
+          ]
+        },
+        {
+          "word": "clique",
+          "meaningZh": "团（两两直接相连的顶点子集；maximal clique 极大团）",
+          "examTip": "1142 / 1166 必考：先验子集内两两有边，再验集合外无人与集合内所有人都有边。",
+          "corpusCount": 11,
+          "exampleProblems": [
+            "1142"
+          ]
+        },
+        {
+          "word": "coloring",
+          "meaningZh": "着色（proper k-coloring 合法 k 着色）",
+          "examTip": "相邻顶点异色，且注意 k-coloring 在 1154 是统计用了几种颜色，在 1170 需核对是否恰用 K 种！",
+          "corpusCount": 8,
+          "exampleProblems": [
+            "1154"
+          ]
+        },
+        {
+          "word": "prerequisite",
+          "meaningZh": "前置条件 / 先修课（1175 PAT 科目依赖）",
+          "examTip": "看到 prerequisite 立刻反应『有向边 A -> B + 拓扑排序』！",
+          "corpusCount": 6,
+          "exampleProblems": [
+            "1175"
+          ]
+        },
+        {
+          "word": "source",
+          "meaningZh": "源点 / 起点（destination 终点 / 目的地）",
+          "examTip": "单源最短路 Dijkstra 的起止点。",
+          "corpusCount": 7,
+          "exampleProblems": [
+            "1111",
+            "1163"
+          ]
+        }
+      ]
+    },
+    {
+      "module": "数论、序列、哈希与算法术语",
+      "count": 11,
+      "words": [
+        {
+          "word": "contiguous",
+          "meaningZh": "连续紧邻的（contiguous pieces / subsequence）",
+          "examTip": "生死词！contiguous / continuous subsequence 是『连续子数组』（双指针/Kadane），单写 subsequence 是『可不连续子序列』！",
+          "corpusCount": 2,
+          "exampleProblems": [
+            "1173"
+          ]
+        },
+        {
+          "word": "consecutive",
+          "meaningZh": "连续的（consecutive digits / factors 连续因子）",
+          "examTip": "如 1096 Consecutive Factors、1152 连续 K 位数字。",
+          "corpusCount": 11,
+          "exampleProblems": [
+            "1005",
+            "1096",
+            "1104",
+            "1152"
+          ]
+        },
+        {
+          "word": "subsequence",
+          "meaningZh": "子序列（注意看前面有没有 continuous / contiguous 修饰！）",
+          "examTip": "1007 有 continuous 指连续子段；1177 明确对比 substring（连续）与 subsequence（不连续）。",
+          "corpusCount": 14,
+          "exampleProblems": [
+            "1007",
+            "1085",
+            "1104",
+            "1177"
+          ]
+        },
+        {
+          "word": "substring",
+          "meaningZh": "子串（必然连续！）",
+          "examTip": "Python 字符串切片 s[l:r] 即子串。",
+          "corpusCount": 6,
+          "exampleProblems": [
+            "1177",
+            "1093",
+            "1168"
+          ]
+        },
+        {
+          "word": "radix",
+          "meaningZh": "基数 / 进制（复数 radices，如 binary/octal/decimal）",
+          "examTip": "1010 Radix 二分进制题核心词；未知进制没有 36 的上限！",
+          "corpusCount": 9,
+          "exampleProblems": [
+            "1010",
+            "1015",
+            "1027"
+          ]
+        },
+        {
+          "word": "prime",
+          "meaningZh": "素数 / 质数（composite 合数；sexy prime 相差6的素数）",
+          "examTip": "牢记 0、1 既非素数也非合数，2 是唯一偶素数。",
+          "corpusCount": 39,
+          "exampleProblems": [
+            "1015",
+            "1059",
+            "1078",
+            "1116",
+            "1145"
+          ]
+        },
+        {
+          "word": "palindrome",
+          "meaningZh": "回文（palindromic number 回文数）",
+          "examTip": "Python 判回文仅需一行：s == s[::-1]！",
+          "corpusCount": 1,
+          "exampleProblems": [
+            "1136"
+          ]
+        },
+        {
+          "word": "polynomial",
+          "meaningZh": "多项式（exponent 指数，coefficient 系数，nonzero terms 非零项）",
+          "examTip": "1002 / 1009 多项式加乘：注意系数抵消为 0.0 的项绝不能计入非零项个数，也不能输出！",
+          "corpusCount": 6,
+          "exampleProblems": [
+            "1002",
+            "1009"
+          ]
+        },
+        {
+          "word": "rational",
+          "meaningZh": "有理数 / 分数（numerator 分子，denominator 分母）",
+          "examTip": "1081 / 1088 用 Python fractions.Fraction 直接封神。",
+          "corpusCount": 6,
+          "exampleProblems": [
+            "1081",
+            "1088"
+          ]
+        },
+        {
+          "word": "quadratic",
+          "meaningZh": "二次的（quadratic probing 平方探测法）",
+          "examTip": "哈希冲突探测：(key + step*step) % TSize。",
+          "corpusCount": 2,
+          "exampleProblems": [
+            "1078",
+            "1145"
+          ]
+        },
+        {
+          "word": "capacity",
+          "meaningZh": "容量（buffer / tank / station capacity）",
+          "examTip": "背包、油箱（1033）、自行车站容量（1018，完美状态为 C_max / 2）或内部内存大小（1171）。",
+          "corpusCount": 9,
+          "exampleProblems": [
+            "1014",
+            "1018",
+            "1033",
+            "1051",
+            "1171"
+          ]
+        }
+      ]
+    },
+    {
+      "module": "高频场景伪装词（读懂即剥掉故事外壳）",
+      "count": 8,
+      "words": [
+        {
+          "word": "emergency",
+          "meaningZh": "紧急救援（1003：壳子=城市救援队，内核=无向图最短路条数+最大点权和）",
+          "examTip": "看到 rescue teams + roads = 点权 + 边权 Dijkstra。",
+          "corpusCount": 2,
+          "exampleProblems": [
+            "1003"
+          ]
+        },
+        {
+          "word": "toll",
+          "meaningZh": "过路费 / 话费账单（1016 Phone Bills / 1111 路费）",
+          "examTip": "分段计费模拟：统一算『从月初 00:00:00 到当前时刻的累计费用』相减最稳，绝不跨天出错！",
+          "corpusCount": 2,
+          "exampleProblems": [
+            "1016"
+          ]
+        },
+        {
+          "word": "bicycle",
+          "meaningZh": "公共自行车调度（1018 PBMC：最短路 + 沿途补车带回单向累积模拟）",
+          "examTip": "注意借还车具有先后方向性，必须 Dijkstra + DFS 枚举所有最短路径。",
+          "corpusCount": 1,
+          "exampleProblems": []
+        },
+        {
+          "word": "waiting",
+          "meaningZh": "银行/黄线排队（1014 / 1017 / 1026：多窗口事件模拟）",
+          "examTip": "注意看是『17:00 前开始服务即可完成』还是『17:00 后到达不予受理』！",
+          "corpusCount": 9,
+          "exampleProblems": [
+            "1014",
+            "1017",
+            "1026"
+          ]
+        },
+        {
+          "word": "registration",
+          "meaningZh": "准考证 / 注册信息（1153 PAT 准考证解码）",
+          "examTip": "定长字符串按固定下标切片 + 多类报表聚合排序。",
+          "corpusCount": 5,
+          "exampleProblems": [
+            "1025",
+            "1153"
+          ]
+        },
+        {
+          "word": "telefraud",
+          "meaningZh": "电信诈骗团伙检测（1158：有向边时长聚合 + 并查集分团伙）",
+          "examTip": "注意同一对通话人多条记录要先累加总时长再判 <= 5 分钟！",
+          "corpusCount": 1,
+          "exampleProblems": [
+            "1158"
+          ]
+        },
+        {
+          "word": "alumni",
+          "meaningZh": "校友（单数 alumnus，复数 alumni；1157 校庆身份证统计）",
+          "examTip": "本质就是两个字符串集合求交集 + 切片 s[6:14] 比最小出生日期。",
+          "corpusCount": 9,
+          "exampleProblems": [
+            "1157"
+          ]
+        },
+        {
+          "word": "voucher",
+          "meaningZh": "代金券（1175：DAG 最短路中的第二标尺『最大代金券累加和』）",
+          "examTip": "第一标尺最小花费/分数，第二标尺最大收益。",
+          "corpusCount": 3,
+          "exampleProblems": [
+            "1175"
+          ]
+        }
+      ]
+    }
+  ],
+  "sentencePatterns": [
+    {
+      "id": "pat_en_01",
+      "pattern": "In case of a tie, output the one with the smallest / largest [X] / in ascending alphabetical order of [Y].",
+      "translation": "若出现并列（平局），输出 [X] 最小/最大的那个，或按 [Y] 的字典序升序输出。",
+      "codingMapping": "Python 排序直接写成元组 key=lambda item: (-item.primary, item.x, item.y)，一次 sort 搞定多层破平局！",
+      "trapLevel": "极高（占 25/30 分题 40% 以上）",
+      "exampleId": "1153"
+    },
+    {
+      "id": "pat_en_02",
+      "pattern": "All the numbers in a line must be separated by a space, and there must be no extra space at the end of the line.",
+      "translation": "同行数字用单个空格分隔，且行末绝不能有多余空格。",
+      "codingMapping": "严禁用 print(x, end=' ')！永远用 ' '.join(map(str, ans)) 输出整行。",
+      "trapLevel": "基础必守（违反全题报『格式错误』0分）",
+      "exampleId": "1003"
+    },
+    {
+      "id": "pat_en_03",
+      "pattern": "The address of a node is a 5-digit nonnegative integer, and NULL is represented by -1.",
+      "translation": "节点地址是 5 位非负整数，空指针用 -1 表示。",
+      "codingMapping": "非空地址输出必须用 f'{addr:05d}' 补足 5 位前导零（如 00010），而 -1 必须原样输出 '-1'（不能输出 -0001）！",
+      "trapLevel": "极高（静态链表第一杀手）",
+      "exampleId": "1074"
+    },
+    {
+      "id": "pat_en_04",
+      "pattern": "A continuous / contiguous subsequence vs. A subsequence",
+      "translation": "连续子序列（即连续子数组/子串） vs. 子序列（元素保持相对顺序但无需连续）",
+      "codingMapping": "有 continuous/contiguous 用双指针或 Kadane O(N)；无修饰词的 subsequence 是 DP 或贪心子序列匹配！",
+      "trapLevel": "极高（审错词整个算法全错）",
+      "exampleId": "1007 / 1177"
+    },
+    {
+      "id": "pat_en_05",
+      "pattern": "If such a [X] is not unique, output the smallest / leftmost one. If no solution exists, print [Exact String].",
+      "translation": "若解不唯一，输出最小/最靠左的一个；若无解，输出指定字符串（如 No Solution / Impossible / 404 / None）。",
+      "codingMapping": "务必直接从原题复制粘贴无解字符串（注意大小写与末尾英文句号 `.`，如 `Okay.`、`Area X is OK.` 有句号，而 `No Solution` 无句号）！",
+      "trapLevel": "极高（漏一个句号丢 3~5 分测试点）",
+      "exampleId": "1166 / 1175"
+    },
+    {
+      "id": "pat_en_06",
+      "pattern": "inserting the keys one by one into an initially empty [AVL tree / heap / BST]",
+      "translation": "将键值逐个插入一棵初始为空的 [AVL树 / 堆 / 二叉搜索树]。",
+      "codingMapping": "对堆而言，必须逐个 push + sift_up O(N log N)，绝不能直接读完数组调 heapq.heapify()（自底向上建堆结果不同）！",
+      "trapLevel": "高（堆题隐蔽大坑）",
+      "exampleId": "1066 / 1123"
+    },
+    {
+      "id": "pat_en_07",
+      "pattern": "accurate up to 2 decimal places / rounded to the nearest integer",
+      "translation": "精确到小数点后 2 位 / 四舍五入到最近整数。",
+      "codingMapping": "在 Python 中严禁用 round(2.5)（等于 2）！输出两位小数前加 +1e-8 或用 Decimal(ROUND_HALF_UP)，取整用 int(x + 0.5)。",
+      "trapLevel": "高（Python 专属必踩坑）",
+      "exampleId": "1009 / 1141"
+    },
+    {
+      "id": "pat_en_08",
+      "pattern": "The vertices / cities / goods are numbered from 0 to N-1 (or from 1 to N).",
+      "translation": "顶点编号从 0 到 N-1（或从 1 到 N）。",
+      "codingMapping": "PAT 同场考试 4 道题经常混用 0-indexed 和 1-indexed！建图/开数组一律开到 N + 5，审清终点循环边界。",
+      "trapLevel": "中高",
+      "exampleId": "1150 / 1154"
+    }
+  ]
+}

@@ -1,0 +1,200 @@
+{
+  "title": "PAT 甲级（Python 3 专版）算法 + 英语双维度 15 分钟精准摸底测试",
+  "description": "共 10 道高区分度诊断题（Part A 英语题面精准排雷 5 题 + Part B 算法与 Python3 考场实战 5 题），全部取材自 PAT 甲级真实失分点。在辅助 App 内做完立即生成能力雷达图、预估冬考分数段，并自动重排你的每日训练题单！",
+  "questions": [
+    {
+      "id": "en_q1",
+      "dimension": "english",
+      "subSkill": "子序列核心术语辨析",
+      "scoreWeight": 10,
+      "prompt": "【PAT 英语审题 1/5】对比真题 1007 与 1177 中的两句话：\n① \"find the largest sum of a continuous subsequence\"\n② \"print the shortest substring of S that contains P, where P is a subsequence of S\"\n下列理解完全正确的是：",
+      "options": [
+        "A. ① 和 ② 中的 subsequence 都要求元素在原序列中连续紧邻",
+        "B. ① 的 continuous subsequence 指连续子数组（不可跳元素）；② 的 substring 要求连续，而 P 作为 subsequence 只要求保持先后顺序、允许跳跃不连续",
+        "C. ② 的 substring 允许不连续，subsequence 必须连续",
+        "D. 两者都可以直接用排序后贪心求解"
+      ],
+      "answerIndex": 1,
+      "explanation": "continuous / contiguous subsequence = 连续子段（用 Kadane/双指针）；无修饰词的 subsequence = 可不连续子序列；substring = 连续子串。读错一个词整道 25 分题直接 0 分！"
+    },
+    {
+      "id": "en_q2",
+      "dimension": "english",
+      "subSkill": "多解破平局与无解格式规范",
+      "scoreWeight": 10,
+      "prompt": "【PAT 英语审题 2/5】真题 1166 输出规范写道：\n\"If the arrangement is not a maximal clique, print `Area X may invite more people, such as U.` where `U` is the smallest index... If no more people can be invited, print `Area X is OK.`\"\n关于这段英文规范，考场代码最容易丢分的细节是：",
+      "options": [
+        "A. maximal clique 指图中顶点数最多的最大团（Maximum Clique），需要 NP 回溯求全局最大团",
+        "B. 输出句末的英文句号 `.` 只是英文排版标点，print 时不用输出句号",
+        "C. maximal clique 指『极大团』（当前团不能再往里加任何 1 个新顶点）；且无法再加人时输出 OK，能加人时输出满足条件的最小编号 U，并且两句末尾都有英文句号 `.`！",
+        "D. U 可以输出任意一个能加入的顶点编号"
+      ],
+      "answerIndex": 2,
+      "explanation": "两大高频考点：① Maximal Clique（极大团，O(N) 遍历检查外部是否有人与团内所有人相邻即可）≠ Maximum Clique（最大团）；② PAT 反引号内带句号 `.` 的字符串必须连同句号一字不差输出！"
+    },
+    {
+      "id": "en_q3",
+      "dimension": "english",
+      "subSkill": "单调性与并列排名术语",
+      "scoreWeight": 10,
+      "prompt": "【PAT 英语审题 3/5】题面要求：\"output the keys in non-decreasing order. In case of a tie in total score, rank them in ascending alphabetical order of their IDs (those with the same total score share the same rank, e.g., 1, 1, 3).\"\n若三人成绩分别为 `(b02, 95), (a01, 95), (c03, 90)`，non-decreasing 的含义及三人输出的(排名, ID)顺序应为：",
+      "options": [
+        "A. 允许相等的递增 `<=`；输出 (1, a01), (1, b02), (3, c03)",
+        "B. 严格递增 `<`；输出 (1, a01), (2, b02), (3, c03)",
+        "C. 允许相等的递减 `>=`；输出 (1, b02), (1, a01), (2, c03)",
+        "D. 允许相等的递增 `<=`；输出 (1, a01), (1, b02), (2, c03)"
+      ],
+      "answerIndex": 0,
+      "explanation": "non-decreasing = 非递减（`<=`）；in case of a tie = 并列破平局；ascending alphabetical order = 字典序升序（a01 在 b02 前）；并列占名次后第三人排名是 3（1, 1, 3 而非 1, 1, 2）。"
+    },
+    {
+      "id": "en_q4",
+      "dimension": "english",
+      "subSkill": "树与图专用英文术语",
+      "scoreWeight": 10,
+      "prompt": "【PAT 英语审题 4/5】在真题 1154 / 1159 / 1175 中，分别出现了 `proper vertex coloring`、`siblings in a binary tree`、`prerequisite relation`。它们对应的准确算法条件是：",
+      "options": [
+        "A. 所有顶点颜色互不相同；同一层的任意两个节点；无向连通边",
+        "B. 每个连通分量同色；左右子树高度相等；并查集合并条件",
+        "C. 图必须是二分图；互为祖先和后代；最小生成树边权",
+        "D. 任意一条边两端的相邻顶点颜色不同；拥有同一个父节点的两个不同节点；有向图中的前置依赖边（拓扑排序判环）"
+      ],
+      "answerIndex": 3,
+      "explanation": "proper coloring 仅要求相邻顶点（sharing an edge）异色；siblings 是亲兄弟（同一 parent，注意不是同层堂兄弟 cousins！）；prerequisite 是先修前置条件（DAG 拓扑排序标志词）。"
+    },
+    {
+      "id": "en_q5",
+      "dimension": "english",
+      "subSkill": "静态链表与前导零规范",
+      "scoreWeight": 10,
+      "prompt": "【PAT 英语审题 5/5】题面写道：\"The address of a node is a 5-digit nonnegative integer, and NULL is represented by -1.\" 当最后一个有效节点的地址整数值为 `23`、键值为 `9`、后继为空时，正确的输出行是：",
+      "options": [
+        "A. `23 9 -1`",
+        "B. `00023 9 -0001`",
+        "C. `00023 9 -1`",
+        "D. `00023 00009 -1`"
+      ],
+      "answerIndex": 2,
+      "explanation": "地址 `23` 必须按 `%05d` 输出前导零为 `00023`，键值 `9` 是普通整数不补零，而 NULL 固定输出 `-1` 绝不能补零！"
+    },
+    {
+      "id": "py_q6",
+      "dimension": "algorithm",
+      "subSkill": "Python3 考场防坑（I/O、递归栈、舍入）",
+      "scoreWeight": 10,
+      "prompt": "【Python3 考场实战 1/5】在 PAT 甲级中使用 Python 3 提交代码时，以下哪组做法能避免『运行超时 (TLE)』『非零返回 (NZEC)』和『答案错误 (WA)』三大专属坑？",
+      "options": [
+        "A. 用 `sys.stdin.read().split()` 批量快读；开头加 `sys.setrecursionlimit(30000)`（或改迭代）；正数四舍五入用 `int(x + 0.5)` 代替银行家舍入 `round()`",
+        "B. 用 `for _ in range(100000): input()` 读入；直接递归遍历 N=5000 的 BST；用 `round(x)` 四舍五入取整",
+        "C. 只要时间复杂度是 O(N log N)，在 Python 里建 10 万个 `class Node` 对象和用 `input()` 也不会在 200ms 时限内超时",
+        "D. PTA 的 Python3 默认递归上限是 10 万层，且 `round(2.5)` 等于 `3`"
+      ],
+      "answerIndex": 0,
+      "explanation": "这三条是 Python 冲甲级 90+ 的保命铁律：① 10^5 行 input() 仅 I/O 就超 200ms；② 默认递归深度 1000，链状树必触发 RecursionError 报『非零返回』；③ Python3 中 round(2.5) == 2！"
+    },
+    {
+      "id": "py_q7",
+      "dimension": "algorithm",
+      "subSkill": "静态链表废节点与平铺数组",
+      "scoreWeight": 10,
+      "prompt": "【数据结构 2/5】做 PAT 25 分静态链表题（如 1074 Reversing Linked List，给头地址 head 和 N<=10^5 行节点，每 K 个反转）时，很多同学样例全过但提交只拿 19/25 分（丢 6 分），最核心的原因通常是：",
+      "options": [
+        "A. 没有手写指针双向链表类",
+        "B. Python 列表切片 `arr[i:i+k] = arr[i:i+k][::-1]` 不能原地反转子段",
+        "C. 直接用输入的 N 作为链表长度（忽略了输入中存在不在 head 链上的孤立废节点，甚至 head 本身为 -1 的情况！）",
+        "D. 链表节点键值不能为负数"
+      ],
+      "answerIndex": 2,
+      "explanation": "PAT 几乎每道静态链表题都会塞入孤立废节点测试点！必须从 head 顺着 nxt 数组走一遍收集有效链表 `chain`，后续一切计数、分块、反转都针对 `len(chain)` 而非 `N`！"
+    },
+    {
+      "id": "py_q8",
+      "dimension": "algorithm",
+      "subSkill": "二叉树遍历还原与建树",
+      "scoreWeight": 10,
+      "prompt": "【树结构 3/5】已知一棵含互不相同整数的二叉树的后序遍历为 `[2, 3, 1, 5, 7, 6, 4]`，中序遍历为 `[1, 2, 3, 4, 5, 6, 7]`。该树的根节点值、根的左子树节点个数以及层序遍历前 3 个节点分别是：",
+      "options": [
+        "A. 根为 2；左子树 1 个节点；层序前 3 个为 2, 1, 4",
+        "B. 根为 7；左子树 6 个节点；层序前 3 个为 7, 6, 4",
+        "C. 根为 4；左子树 3 个节点；层序前 3 个为 4, 3, 7",
+        "D. 根为 4；左子树 3 个节点；层序前 3 个为 4, 1, 6"
+      ],
+      "answerIndex": 3,
+      "explanation": "后序末尾 `4` 必为整棵树的根；在中序里 `4` 左边 `[1,2,3]` 共 3 个节点为左子树、右边 `[5,6,7]` 为右子树；左子树对应后序前 3 个 `[2,3,1]`，其末尾 `1` 是左孩子；右子树对应后序 `[5,7,6]`，其末尾 `6` 是右孩子！故层序前 3 个为 `4, 1, 6`。"
+    },
+    {
+      "id": "py_q9",
+      "dimension": "algorithm",
+      "subSkill": "图论多标尺最短路（Dijkstra vs Dijkstra+DFS）",
+      "scoreWeight": 10,
+      "prompt": "【图论压轴 4/5】对比 PAT 两道经典最短路题：\n① 1003 Emergency：求最短路条数，以及最短路上点权（救援队）总和最大值；\n② 1018 Public Bike Management：从中心站出发沿最短路把沿途所有车站调整到半满容量，前面缺的车必须从起点带出，后面多出的车只能往更后面补、不能倒补给前面车站。\n下列算法选型正确的是：",
+      "options": [
+        "A. ① 和 ② 都只需跑一次普通 Dijkstra，在 `nd == dist[v]` 松弛时直接贪心更新第二标尺即可",
+        "B. ① 满足最优子结构，可在 Dijkstra 松弛 `nd == dist[v]` 时直接 `ways[v] += ways[u]` 并取 `max` 点权；而 ② 的沿途车辆借补不满足最优子结构，需用 Dijkstra 记录所有最短路前驱 `pre[v]`，再 DFS 枚举所有最短路径精确计算带出/带回车辆",
+        "C. 无向正权图求最短路在 Python 中只能用 Floyd O(N^3)，不能用 heapq 优先队列",
+        "D. ① 必须用 Bellman-Ford，② 必须用最小生成树 Prim"
+      ],
+      "answerIndex": 1,
+      "explanation": "这是 PAT 30 分压轴题的黄金分水岭！满足可加最优子结构的第二标尺（总花费、总点权、代金券）可直接在 Dijkstra 内同步维护；不满足最优子结构的路径全局状态（如 1018 自行车借补、路径中位数）用『Dijkstra 存 pre[] + DFS 枚举最短路』通杀！"
+    },
+    {
+      "id": "py_q10",
+      "dimension": "algorithm",
+      "subSkill": "二分边界与大数优势（1010 Radix）",
+      "scoreWeight": 10,
+      "prompt": "【二分与边界 5/5】在真题 1010 Radix（给已知进制数 N1 的值 target，求未知进制字符串 N2 在哪个最小进制下也等于 target，N2 各位字符范围为 0-9, a-z）中，Python 二分查找进制 radix 的正确初始上下界 `[low, high]` 应设为：",
+      "options": [
+        "A. `low = N2 中最大数码值 + 1`，`high = max(low, target + 1)`（且 Python 自带大整数无需担心高进制乘法溢出成负数！）",
+        "B. `low = 2, high = 36`（因为最大字符 z 代表 35，所以最大进制只到 36）",
+        "C. `low = 10, high = 100000` 顺序遍历即可，无需二分",
+        "D. `low = 1, high = target`"
+      ],
+      "answerIndex": 0,
+      "explanation": "1010 全场通过率仅 11% 的头号杀手就是误以为进制最大为 36！实际上数码只出现到 z(35)，但进制可以高达 10^10；下界是 `max_digit + 1`，上界是 `max(low, target + 1)`，用二分查找且利用 Python 无限精度整数防溢出即可稳拿 25 分！"
+    }
+  ],
+  "projectionMatrix": [
+    {
+      "tier": "S 档（基础扎实：摸底 >= 80 分）",
+      "currentEstimate": "当前裸考约 65~75 分",
+      "sprint17Days": {
+        "dailyHours": "2.5 ~ 3.5 小时/天（共约 50 小时）",
+        "expectedScore": "90 ~ 100 分（稳过微软/浙大 Top30 线，极有机会冲击 100 满分 Top10-15！）",
+        "focus": "跳过基础语法，3 天刷透 Python 快读/静态链表/树还原，8 天攻坚图论多标尺最短路 + AVL/堆/DFS剪枝 30 分压轴题，最后 6 天按近 8 套真题（1148-1179）全真 3 小时限时模考。"
+      },
+      "longTerm45Days": {
+        "dailyHours": "1.5 ~ 2 小时/天（共约 75 小时）",
+        "expectedScore": "95 ~ 100 分（常态化满分水平）",
+        "focus": "刷完核心 120+ 题，对 10~12 道 150ms 极限卡常题同步掌握 20 行 C++ I/O 替补方案，实现零死角满分保障。"
+      }
+    },
+    {
+      "tier": "A 档（中等进阶：摸底 50 ~ 70 分）",
+      "currentEstimate": "当前裸考约 40~55 分（能做出 Q1 + 部分骗分，树图模板不熟或踩 Python 读题/超时坑）",
+      "sprint17Days": {
+        "dailyHours": "3.5 ~ 4.5 小时/天（共约 65 小时）",
+        "expectedScore": "82 ~ 92 分（稳拿阿里/华为/百度 80-85+ 优录线，高概率冲上 90+ 黄金线！）",
+        "focus": "前 4 天死磕 PAT 英语 115 词 + Python 底座 + 模拟/排序/哈希/静态链表（锁死前两题 45 分）；中间 8 天专攻『二叉树遍历+LCA』与『图性质判定+Dijkstra』（再拿 35~40 分）；最后 5 天真题套卷 + 30 分压轴题骗分策略（暴力/特殊测试点稳拿 12~18 分）。"
+      },
+      "longTerm60Days": {
+        "dailyHours": "2 小时/天（共约 110 小时）",
+        "expectedScore": "92 ~ 100 分",
+        "focus": "12 大算法模块逐一通关，覆盖全部 179 道真题。"
+      }
+    },
+    {
+      "tier": "B 档（起步冲刺：摸底 <= 40 分）",
+      "currentEstimate": "当前裸考约 20~35 分（英语长题面读题慢，树与图数据结构尚未建立代码模板）",
+      "sprint17Days": {
+        "dailyHours": "4.5 ~ 6 小时/天（高强度脱产/半脱产冲刺，共约 85 小时）",
+        "expectedScore": "75 ~ 85 分（突破甲级优秀线；按『20 + 25 + 25 + 压轴骗分 12 = 82 分』战术执行！）",
+        "focus": "战略性放弃极低频冷门难题（如三维 BFS/复杂树状数组），集中火力把 Python 最擅长的『数学素数大数 + 字符串排版 + 哈希集合 + 排序 + 静态链表 + 图性质判定 + 基础二叉树建树』7 个最高性价比模块练成肌肉记忆，搭配每日 20 分钟 PAT 核心词高频闪卡。"
+      },
+      "longTerm90Days": {
+        "dailyHours": "2 ~ 2.5 小时/天（共约 180 小时）",
+        "expectedScore": "90 ~ 98 分（针对下季春考冲击全国 Top 20）",
+        "focus": "先用 3 周夯实数据结构与 Python 算法模板，再用 9 周分专题刷透 179 题。"
+      }
+    }
+  ]
+}
