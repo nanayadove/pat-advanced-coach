@@ -1,0 +1,207 @@
+const path = require("node:path");
+const fs = require("node:fs");
+const { pathToFileURL } = require("node:url");
+const {
+  app,
+  BrowserWindow,
+  ipcMain,
+  Tray,
+  Menu,
+  shell,
+  nativeImage,
+} = require("electron");
+const { PatCoachEngine } = require("./engine.cjs");
+
+const REPO_ROOT = path.resolve(__dirname, "..");
+const ICON_PATH = path.join(REPO_ROOT, "assets", "app.ico");
+const IS_CAPTURE = process.argv.includes("--capture-preview");
+
+app.setAppUserModelId("com.nanayadove.pat-advanced-coach");
+
+let engine = null;
+let mainWindow = null;
+let hudWindow = null;
+let tray = null;
+
+function getEntryUrl(hash = "") {
+  const devUrl = process.env.VITE_DEV_SERVER_URL;
+  if (devUrl) {
+    return hash ? `${devUrl}#${hash}` : devUrl;
+  }
+  const indexHtml = path.join(REPO_ROOT, "dist", "index.html");
+  const fileUrl = pathToFileURL(indexHtml).href;
+  return hash ? `${fileUrl}#${hash}` : fileUrl;
+}
+
+async function createMainWindow() {
+  mainWindow = new BrowserWindow({
+    width: 1440,
+    height: 900,
+    minWidth: 1120,
+    minHeight: 720,
+    show: !IS_CAPTURE,
+    backgroundColor: "#020617",
+    icon: fs.existsSync(ICON_PATH) ? ICON_PATH : undefined,
+    titleBarStyle: "hidden",
+    titleBarOverlay: {
+      color: "#0f172a",
+      symbolColor: "#cbd5e1",
+      height: 38,
+    },
+    webPreferences: {
+      preload: path.join(__dirname, "preload.cjs"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+    },
+  });
+
+  mainWindow.on("closed", () => {
+    mainWindow = null;
+  });
+
+  await mainWindow.loadURL(getEntryUrl());
+}
+
+async function toggleHudWindow() {
+  if (hudWindow && !hudWindow.isDestroyed()) {
+    hudWindow.close();
+    hudWindow = null;
+    return { open: false };
+  }
+  hudWindow = new BrowserWindow({
+    width: 340,
+    height: 235,
+    resizable: false,
+    frame: false,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    backgroundColor: "#020617",
+    icon: fs.existsSync(ICON_PATH) ? ICON_PATH : undefined,
+    webPreferences: {
+      preload: path.join(__dirname, "preload.cjs"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+    },
+  });
+  hudWindow.on("closed", () => {
+    hudWindow = null;
+  });
+  await hudWindow.loadURL(getEntryUrl("hud"));
+  return { open: true };
+}
+
+function createSystemTray() {
+  if (IS_CAPTURE || !fs.existsSync(ICON_PATH)) return;
+  try {
+    const img = nativeImage.createFromPath(ICON_PATH);
+    tray = new Tray(img);
+    tray.setToolTip("PAT 甲级冲刺教练 · Electron Studio");
+    const menu = Menu.buildFromTemplate([
+      {
+        label: "显示主工作台",
+        click: () => {
+          if (!mainWindow) createMainWindow();
+          else {
+            mainWindow.show();
+            mainWindow.focus();
+          }
+        },
+      },
+      {
+        label: "切换置顶计时 & 闪卡浮窗",
+        click: () => toggleHudWindow(),
+      },
+      { type: "separator" },
+      {
+        label: "退出 PAT 甲级冲刺教练",
+        click: () => app.quit(),
+      },
+    ]);
+    tray.setContextMenu(menu);
+    tray.on("double-click", () => {
+      if (mainWindow) {
+        mainWindow.show();
+        mainWindow.focus();
+      }
+    });
+  } catch {
+    // ignore tray failure on headless environments
+  }
+}
+
+function registerIpc() {
+  ipcMain.handle("pat:bootstrap", () => engine.getBootstrap());
+  ipcMain.handle("pat:getProblem", (_e, pid) => engine.getProblemDetail(pid));
+  ipcMain.handle("pat:updateProgress", (_e, payload) =>
+    engine.updateProgress(payload)
+  );
+  ipcMain.handle("pat:confirmTemplate", () => engine.confirmTodayTemplate());
+  ipcMain.handle("pat:completeMission", (_e, payload) =>
+    engine.completeMissionAndAdvance(payload)
+  );
+  ipcMain.handle("pat:submitDiagnostic", (_e, answers) =>
+    engine.submitDiagnostic(answers)
+  );
+  ipcMain.handle("pat:runPython", (_e, payload) => engine.runPython(payload));
+  ipcMain.handle("pat:toggleHud", () => toggleHudWindow());
+  ipcMain.handle("pat:openExternal", async (_e, url) => {
+    if (typeof url === "string" && /^https?:\/\//i.test(url)) {
+      await shell.openExternal(url);
+      return { ok: true };
+    }
+    return { ok: false };
+  });
+}
+
+async function runCapturePreview() {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  mainWindow.showInactive();
+  await sleep(1600);
+
+  const outHome = path.join(REPO_ROOT, "assets", "desktop_plan_preview.png");
+  const img1 = await mainWindow.webContents.capturePage();
+  fs.writeFileSync(outHome, img1.toPNG());
+
+  await mainWindow.webContents.executeJavaScript(
+    `window.__patSwitchView && window.__patSwitchView("sandbox", "1001")`
+  );
+  await sleep(1400);
+
+  const outSandbox = path.join(
+    REPO_ROOT,
+    "assets",
+    "desktop_plan_preview_sandbox.png"
+  );
+  const img2 = await mainWindow.webContents.capturePage();
+  fs.writeFileSync(outSandbox, img2.toPNG());
+
+  app.quit();
+}
+
+app.whenReady().then(async () => {
+  try {
+    engine = new PatCoachEngine(REPO_ROOT);
+    registerIpc();
+    await createMainWindow();
+    createSystemTray();
+
+    if (IS_CAPTURE) {
+      await runCapturePreview();
+    }
+  } catch (err) {
+    fs.writeFileSync(
+      path.join(REPO_ROOT, ".electron_boot_error.log"),
+      String(err && err.stack ? err.stack : err),
+      "utf8"
+    );
+    app.exit(1);
+  }
+});
+
+app.on("window-all-closed", () => {
+  if (process.platform !== "darwin") {
+    app.quit();
+  }
+});
