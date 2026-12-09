@@ -15,7 +15,9 @@ const { PatCoachEngine } = require("./engine.cjs");
 const REPO_ROOT = path.resolve(__dirname, "..");
 const ICON_PATH = path.join(REPO_ROOT, "assets", "app.ico");
 const IS_CAPTURE = process.argv.includes("--capture-preview");
+const IS_TEST_AUDIO = process.argv.includes("--test-audio");
 
+app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
 app.setAppUserModelId("com.nanayadove.pat-advanced-coach");
 
 let engine = null;
@@ -216,6 +218,38 @@ app.whenReady().then(async () => {
 
     if (IS_CAPTURE) {
       await runCapturePreview();
+    } else if (IS_TEST_AUDIO) {
+      const probe = await mainWindow.webContents.executeJavaScript(`
+        (async () => {
+          const res = await window.patCoach.synthesizeSpeech({ text: "contiguous subsequence", voice: "en-US-JennyNeural", rate: "+0%" });
+          if (!res.ok || !res.audioDataUrl) return { ok: false, step: "synth", error: res.error };
+          const b64 = res.audioDataUrl.split(",")[1];
+          const bin = atob(b64);
+          const bytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          const ctx = new AudioContext();
+          await ctx.resume();
+          const buf = await ctx.decodeAudioData(bytes.buffer.slice(0));
+          const blobUrl = URL.createObjectURL(new Blob([bytes], { type: "audio/mpeg" }));
+          const a = new Audio(blobUrl);
+          await a.play();
+          a.pause();
+          URL.revokeObjectURL(blobUrl);
+          return {
+            ok: true,
+            ctxState: ctx.state,
+            durationSec: Number(buf.duration.toFixed(3)),
+            sampleRate: buf.sampleRate,
+            channels: buf.numberOfChannels
+          };
+        })()
+      `);
+      fs.writeFileSync(
+        path.join(REPO_ROOT, ".audio_probe.json"),
+        JSON.stringify(probe, null, 2),
+        "utf8"
+      );
+      app.quit();
     }
   } catch (err) {
     fs.writeFileSync(

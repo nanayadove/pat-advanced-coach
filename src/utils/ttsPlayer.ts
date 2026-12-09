@@ -55,8 +55,34 @@ let state: TtsPlayerState = {
 };
 
 const listeners = new Set<() => void>();
-let currentAudio: HTMLAudioElement | null = null;
+let sharedAudioCtx: AudioContext | null = null;
+let currentSource: AudioBufferSourceNode | null = null;
+let currentHtmlAudio: HTMLAudioElement | null = null;
 let sequenceAbortId = 0;
+
+function getAudioContext(): AudioContext | null {
+  if (typeof window === "undefined") return null;
+  const Ctor =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext })
+      .webkitAudioContext;
+  if (!Ctor) return null;
+  if (!sharedAudioCtx || sharedAudioCtx.state === "closed") {
+    sharedAudioCtx = new Ctor();
+  }
+  return sharedAudioCtx;
+}
+
+function dataUrlToArrayBuffer(dataUrl: string): ArrayBuffer {
+  const commaIdx = dataUrl.indexOf(",");
+  const b64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl;
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  return bytes.buffer;
+}
 
 function setState(patch: Partial<TtsPlayerState>) {
   state = { ...state, ...patch };
@@ -78,10 +104,23 @@ export function useTtsState(): TtsPlayerState {
 
 export function stopSpeech() {
   sequenceAbortId++;
-  if (currentAudio) {
-    currentAudio.pause();
-    currentAudio.src = "";
-    currentAudio = null;
+  if (currentSource) {
+    try {
+      currentSource.onended = null;
+      currentSource.stop();
+      currentSource.disconnect();
+    } catch {
+      // ignore already stopped
+    }
+    currentSource = null;
+  }
+  if (sharedAudioCtx && sharedAudioCtx.state === "suspended") {
+    sharedAudioCtx.resume().catch(() => {});
+  }
+  if (currentHtmlAudio) {
+    currentHtmlAudio.pause();
+    currentHtmlAudio.src = "";
+    currentHtmlAudio = null;
   }
   if (typeof window !== "undefined" && "speechSynthesis" in window) {
     window.speechSynthesis.cancel();
@@ -90,12 +129,20 @@ export function stopSpeech() {
 }
 
 export function togglePauseSpeech() {
-  if (currentAudio) {
+  if (currentSource && sharedAudioCtx) {
     if (state.status === "playing") {
-      currentAudio.pause();
+      sharedAudioCtx.suspend().then(() => setState({ status: "paused" }));
+    } else if (state.status === "paused") {
+      sharedAudioCtx.resume().then(() => setState({ status: "playing" }));
+    }
+    return;
+  }
+  if (currentHtmlAudio) {
+    if (state.status === "playing") {
+      currentHtmlAudio.pause();
       setState({ status: "paused" });
     } else if (state.status === "paused") {
-      currentAudio.play().catch(() => {});
+      currentHtmlAudio.play().catch(() => {});
       setState({ status: "playing" });
     }
   }
@@ -112,23 +159,80 @@ function cleanSpeechText(raw: string): string {
     .trim();
 }
 
-function playFallbackWebSpeech(text: string, key: string, abortToken: number): Promise<void> {
-  return new Promise((resolve) => {
-    if (!("speechSynthesis" in window)) {
-      resolve();
-      return;
-    }
-    window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = "en-US";
-    utter.onstart = () => {
+async function playViaWebAudio(
+  dataUrl: string,
+  key: string,
+  abortToken: number
+): Promise<boolean> {
+  const ctx = getAudioContext();
+  if (!ctx) throw new Error("AudioContext unavailable");
+  if (ctx.state === "suspended") {
+    await ctx.resume();
+  }
+  const rawBuffer = dataUrlToArrayBuffer(dataUrl);
+  const audioBuffer = await ctx.decodeAudioData(rawBuffer.slice(0));
+  if (abortToken !== sequenceAbortId) return false;
+
+  return await new Promise<boolean>((resolve) => {
+    const source = ctx.createBufferSource();
+    source.buffer = audioBuffer;
+    const gain = ctx.createGain();
+    gain.gain.value = 1.0;
+    source.connect(gain);
+    gain.connect(ctx.destination);
+    currentSource = source;
+
+    setState({ status: "playing", activeKey: key });
+
+    source.onended = () => {
+      if (currentSource === source) currentSource = null;
+      try {
+        source.disconnect();
+        gain.disconnect();
+      } catch {
+        // ignore
+      }
+      resolve(abortToken === sequenceAbortId);
+    };
+
+    source.start(0);
+  });
+}
+
+async function playViaBlobAudioElement(
+  dataUrl: string,
+  key: string,
+  abortToken: number
+): Promise<boolean> {
+  const buf = dataUrlToArrayBuffer(dataUrl);
+  const mime = dataUrl.includes("audio/wav") ? "audio/wav" : "audio/mpeg";
+  const blobUrl = URL.createObjectURL(new Blob([buf], { type: mime }));
+
+  return await new Promise<boolean>((resolve) => {
+    const audio = new Audio(blobUrl);
+    currentHtmlAudio = audio;
+    const cleanup = () => URL.revokeObjectURL(blobUrl);
+
+    audio.onplay = () => {
       if (abortToken === sequenceAbortId) {
         setState({ status: "playing", activeKey: key });
       }
     };
-    utter.onend = () => resolve();
-    utter.onerror = () => resolve();
-    window.speechSynthesis.speak(utter);
+    audio.onended = () => {
+      cleanup();
+      if (currentHtmlAudio === audio) currentHtmlAudio = null;
+      resolve(abortToken === sequenceAbortId);
+    };
+    audio.onerror = () => {
+      cleanup();
+      if (currentHtmlAudio === audio) currentHtmlAudio = null;
+      resolve(false);
+    };
+    audio.play().catch(() => {
+      cleanup();
+      if (currentHtmlAudio === audio) currentHtmlAudio = null;
+      resolve(false);
+    });
   });
 }
 
@@ -140,6 +244,12 @@ async function playOneInternal(
 ): Promise<boolean> {
   const cleaned = cleanSpeechText(rawText);
   if (!cleaned) return true;
+
+  // Prime AudioContext synchronously inside user-gesture stack
+  const ctx = getAudioContext();
+  if (ctx && ctx.state === "suspended") {
+    ctx.resume().catch(() => {});
+  }
 
   setState({
     status: "loading",
@@ -158,36 +268,18 @@ async function playOneInternal(
     if (abortToken !== sequenceAbortId) return false;
 
     if (!res.ok || !res.audioDataUrl) {
-      await playFallbackWebSpeech(cleaned, key, abortToken);
-      return abortToken === sequenceAbortId;
+      setState({ error: res.error || "语音合成失败" });
+      return false;
     }
 
-    return await new Promise<boolean>((resolve) => {
-      const audio = new Audio(res.audioDataUrl);
-      currentAudio = audio;
-      audio.onplay = () => {
-        if (abortToken === sequenceAbortId) {
-          setState({ status: "playing", activeKey: key });
-        }
-      };
-      audio.onended = () => {
-        if (currentAudio === audio) currentAudio = null;
-        resolve(abortToken === sequenceAbortId);
-      };
-      audio.onerror = () => {
-        if (currentAudio === audio) currentAudio = null;
-        resolve(abortToken === sequenceAbortId);
-      };
-      audio.play().catch(() => {
-        if (currentAudio === audio) currentAudio = null;
-        resolve(false);
-      });
-    });
-  } catch {
-    if (abortToken === sequenceAbortId) {
-      await playFallbackWebSpeech(cleaned, key, abortToken);
+    try {
+      return await playViaWebAudio(res.audioDataUrl, key, abortToken);
+    } catch {
+      return await playViaBlobAudioElement(res.audioDataUrl, key, abortToken);
     }
-    return abortToken === sequenceAbortId;
+  } catch (err) {
+    setState({ error: String(err) });
+    return false;
   }
 }
 
@@ -196,7 +288,6 @@ export async function speakText(
   key = "single",
   opts: { voice?: string; rate?: string } = {}
 ) {
-  // Toggle stop if clicking the exact currently active item
   if (
     state.activeKey === key &&
     (state.status === "playing" || state.status === "loading")

@@ -309,13 +309,15 @@ class PatCoachEngine {
       }
     });
 
-    if (workerRes.ok && fs.existsSync(outPath)) {
-      const b64 = fs.readFileSync(outPath).toString("base64");
+    const actualOutPath = workerRes.outPath || outPath;
+    if (workerRes.ok && fs.existsSync(actualOutPath)) {
+      const b64 = fs.readFileSync(actualOutPath).toString("base64");
+      const mime = actualOutPath.endsWith(".wav") ? "audio/wav" : "audio/mpeg";
       return {
         ok: true,
         cached: false,
         voice: selectedVoice,
-        audioDataUrl: `data:audio/mpeg;base64,${b64}`,
+        audioDataUrl: `data:${mime};base64,${b64}`,
       };
     }
     return {
