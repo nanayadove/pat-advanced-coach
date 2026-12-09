@@ -13,6 +13,8 @@ contextBridge.exposeInMainWorld("patCoach", {
     ipcRenderer.invoke("pat:searchDictionary", query, mode),
   synthesizeSpeech: (payload) =>
     ipcRenderer.invoke("pat:synthesizeSpeech", payload),
+  getCacheStats: () => ipcRenderer.invoke("pat:getCacheStats"),
+  clearCacheNow: () => ipcRenderer.invoke("pat:clearCacheNow"),
   toggleHud: () => ipcRenderer.invoke("pat:toggleHud"),
   openExternal: (url) => ipcRenderer.invoke("pat:openExternal", url),
 });

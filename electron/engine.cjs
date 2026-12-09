@@ -75,6 +75,7 @@ const DEFAULT_TTS_SETTINGS = {
   rate: "+0%",
   autoSpeakFlashcard: true,
   selectionLookup: true,
+  autoCleanCacheOnExit: true,
 };
 
 class PatCoachEngine {
@@ -123,6 +124,85 @@ class PatCoachEngine {
     this.ttsSeq = 1;
   }
 
+  getCacheStats() {
+    let fileCount = 0;
+    let totalBytes = 0;
+    if (fs.existsSync(this.ttsCacheDir)) {
+      for (const name of fs.readdirSync(this.ttsCacheDir)) {
+        const fp = path.join(this.ttsCacheDir, name);
+        try {
+          const st = fs.statSync(fp);
+          if (st.isFile()) {
+            fileCount += 1;
+            totalBytes += st.size;
+          }
+        } catch {
+          // ignore
+        }
+      }
+    }
+    return {
+      fileCount,
+      totalBytes,
+      totalKb: Number((totalBytes / 1024).toFixed(1)),
+      autoCleanCacheOnExit:
+        this.userState?.ttsSettings?.autoCleanCacheOnExit !== false,
+    };
+  }
+
+  cleanTempCaches() {
+    let removedFiles = 0;
+    let freedBytes = 0;
+
+    // 1. Clean Neural TTS audio cache directory (data/tts_cache)
+    if (fs.existsSync(this.ttsCacheDir)) {
+      for (const name of fs.readdirSync(this.ttsCacheDir)) {
+        const fp = path.join(this.ttsCacheDir, name);
+        try {
+          const st = fs.statSync(fp);
+          if (st.isFile()) {
+            freedBytes += st.size;
+            fs.unlinkSync(fp);
+            removedFiles += 1;
+          }
+        } catch {
+          // ignore locked file
+        }
+      }
+      try {
+        fs.rmdirSync(this.ttsCacheDir);
+      } catch {
+        // ignore if non-empty
+      }
+    }
+
+    // 2. Clean any leftover temporary Python sandbox scripts in OS temp dir
+    try {
+      const tmpDir = os.tmpdir();
+      for (const name of fs.readdirSync(tmpDir)) {
+        if (/^pat_solution_\d+_\d+\.py$/.test(name)) {
+          const fp = path.join(tmpDir, name);
+          try {
+            const st = fs.statSync(fp);
+            freedBytes += st.size;
+            fs.unlinkSync(fp);
+            removedFiles += 1;
+          } catch {
+            // ignore
+          }
+        }
+      }
+    } catch {
+      // ignore
+    }
+
+    return {
+      ok: true,
+      removedFiles,
+      freedKb: Number((freedBytes / 1024).toFixed(1)),
+    };
+  }
+
   dispose() {
     if (this.ttsProcess && !this.ttsProcess.killed) {
       try {
@@ -130,6 +210,10 @@ class PatCoachEngine {
       } catch {
         // ignore
       }
+      this.ttsProcess = null;
+    }
+    if (this.userState?.ttsSettings?.autoCleanCacheOnExit !== false) {
+      this.cleanTempCaches();
     }
   }
 

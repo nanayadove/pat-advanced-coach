@@ -8,6 +8,7 @@ const {
   Tray,
   Menu,
   shell,
+  session,
   nativeImage,
 } = require("electron");
 const { PatCoachEngine } = require("./engine.cjs");
@@ -60,6 +61,11 @@ async function createMainWindow() {
 
   mainWindow.on("closed", () => {
     mainWindow = null;
+    if (hudWindow && !hudWindow.isDestroyed()) {
+      hudWindow.close();
+      hudWindow = null;
+    }
+    app.quit();
   });
 
   await mainWindow.loadURL(getEntryUrl());
@@ -154,6 +160,16 @@ function registerIpc() {
   ipcMain.handle("pat:synthesizeSpeech", (_e, payload) =>
     engine.synthesizeSpeech(payload || {})
   );
+  ipcMain.handle("pat:getCacheStats", () => engine.getCacheStats());
+  ipcMain.handle("pat:clearCacheNow", async () => {
+    const res = engine.cleanTempCaches();
+    try {
+      await session.defaultSession.clearCache();
+    } catch {
+      // ignore
+    }
+    return res;
+  });
   ipcMain.handle("pat:toggleHud", () => toggleHudWindow());
   ipcMain.handle("pat:openExternal", async (_e, url) => {
     if (typeof url === "string" && /^https?:\/\//i.test(url)) {
@@ -261,8 +277,26 @@ app.whenReady().then(async () => {
   }
 });
 
+let cleanedUpOnExit = false;
 app.on("before-quit", () => {
-  if (engine) engine.dispose();
+  if (cleanedUpOnExit) return;
+  cleanedUpOnExit = true;
+  const shouldAutoClean =
+    engine?.userState?.ttsSettings?.autoCleanCacheOnExit !== false;
+  if (engine) {
+    engine.dispose();
+  }
+  if (shouldAutoClean && session?.defaultSession) {
+    session.defaultSession.clearCache().catch(() => {});
+  }
+  if (tray) {
+    try {
+      tray.destroy();
+    } catch {
+      // ignore
+    }
+    tray = null;
+  }
 });
 
 app.on("window-all-closed", () => {

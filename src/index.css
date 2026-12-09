@@ -13,6 +13,27 @@
   }
 }
 
+/* High-contrast selection highlight (9.4:1 WCAG AAA contrast on all reading cards, headings & inline code) */
+::selection,
+*::selection,
+code::selection,
+strong::selection,
+span::selection,
+p::selection {
+  background-color: #3730a3 !important;
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+  text-shadow: none !important;
+}
+
+pre::selection,
+pre *::selection,
+.cm-editor ::selection {
+  background-color: #2563eb !important;
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+}
+
 /* Frameless Electron titlebar drag utilities */
 .app-drag {
   -webkit-app-region: drag;

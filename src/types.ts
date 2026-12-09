@@ -147,6 +147,14 @@ export interface TtsSettings {
   rate: string;
   autoSpeakFlashcard: boolean;
   selectionLookup: boolean;
+  autoCleanCacheOnExit?: boolean;
+}
+
+export interface CacheStats {
+  fileCount: number;
+  totalBytes: number;
+  totalKb: number;
+  autoCleanCacheOnExit: boolean;
 }
 
 export interface UserState {
@@ -314,6 +322,12 @@ export interface PatCoachAPI {
     voice?: string;
     rate?: string;
   }) => Promise<TtsSynthesizeResponse>;
+  getCacheStats: () => Promise<CacheStats>;
+  clearCacheNow: () => Promise<{
+    ok: boolean;
+    removedFiles: number;
+    freedKb: number;
+  }>;
   toggleHud: () => Promise<{ open: boolean }>;
   openExternal: (url: string) => Promise<{ ok: boolean }>;
 }

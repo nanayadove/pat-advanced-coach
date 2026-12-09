@@ -11,11 +11,13 @@ import {
   Sparkles,
   Square,
   Star,
+  Trash2,
   Volume2,
   X,
 } from "lucide-react";
 import type {
   BootstrapPayload,
+  CacheStats,
   DictEntrySummary,
   DictLookupResult,
   TtsSettings,
@@ -391,13 +393,24 @@ export const DictionaryDrawer: React.FC<{
   const [bookmarksList, setBookmarksList] = useState<DictEntrySummary[]>([]);
   const [patTopList, setPatTopList] = useState<DictEntrySummary[]>([]);
   const [loading, setLoading] = useState(false);
+  const [cacheStats, setCacheStats] = useState<CacheStats | null>(null);
 
   const ttsSettings: TtsSettings = data.userState.ttsSettings || {
     voice: "en-US-JennyNeural",
     rate: "+0%",
     autoSpeakFlashcard: true,
     selectionLookup: true,
+    autoCleanCacheOnExit: true,
   };
+
+  const refreshCacheStats = useCallback(async () => {
+    try {
+      const st = await window.patCoach.getCacheStats();
+      setCacheStats(st);
+    } catch {
+      // ignore
+    }
+  }, []);
 
   const runLookup = useCallback(async (word: string) => {
     const clean = word.trim();
@@ -430,6 +443,8 @@ export const DictionaryDrawer: React.FC<{
       window.patCoach.searchDictionary("", "bookmarks").then(setBookmarksList);
     } else if (tab === "pat_top") {
       window.patCoach.searchDictionary("", "pat_top").then(setPatTopList);
+    } else if (tab === "voice") {
+      refreshCacheStats();
     }
   }, [
     open,
@@ -868,7 +883,7 @@ export const DictionaryDrawer: React.FC<{
                 <div className="font-bold text-indigo-800 mb-1">
                   🎙️ Microsoft Edge Neural TTS 神经网络语音引擎已就绪
                 </div>
-                采用真人级深度神经网络声学模型合成英语发音，并自动将听过的单词与题干缓存在本地磁盘（二次播放零延迟；断网时自动无缝降级至系统离线语音）。
+                采用真人级深度神经网络声学模型合成英语发音，运行期听过的词句在本次会话内零延迟复用，关闭软件时默认自动清空所有临时音频与评测缓存（不留垃圾文件，不影响学习进度与生词本）。
               </div>
 
               {/* Voice Model Selection */}
@@ -975,6 +990,57 @@ export const DictionaryDrawer: React.FC<{
                     className="h-4 w-4 accent-indigo-600"
                   />
                 </label>
+
+                <label className="flex items-center justify-between border-t border-slate-100 pt-3 cursor-pointer">
+                  <div>
+                    <div className="text-xs font-bold text-slate-800">
+                      每次关闭软件时自动清理临时缓存（默认开启）
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      退出时自动清空语音合成临时文件、Python 评测临时脚本与浏览器运行缓存（永久保留刷题进度与生词本）
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={ttsSettings.autoCleanCacheOnExit !== false}
+                    onChange={async (e) => {
+                      await updateVoiceSetting({
+                        autoCleanCacheOnExit: e.target.checked,
+                      });
+                      refreshCacheStats();
+                    }}
+                    className="h-4 w-4 accent-indigo-600"
+                  />
+                </label>
+              </div>
+
+              {/* Manual Cache Inspection & Purge Card */}
+              <div className="flex items-center justify-between rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
+                <div>
+                  <div className="text-xs font-bold text-slate-800">
+                    当前会话临时音频缓存
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-slate-500">
+                    {cacheStats
+                      ? `${cacheStats.fileCount} 个临时音频 · 共 ${cacheStats.totalKb} KB`
+                      : "正在统计..."}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    stopSpeech();
+                    const res = await window.patCoach.clearCacheNow();
+                    await refreshCacheStats();
+                    onNotify(
+                      `已清空临时缓存（清理 ${res.removedFiles} 个文件，释放 ${res.freedKb} KB）`
+                    );
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+                >
+                  <Trash2 className="h-3.5 w-3.5 text-rose-600" />
+                  立即清理缓存
+                </button>
               </div>
             </div>
           )}
